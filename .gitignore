@@ -10,3 +10,11 @@ test
 
 makerad2csvlist/1-16angles_to_xy.csv
 gcodegenerator/list2gcode/1-16lut_tree.pkl 
+
+firm/src/config/secret.cpp
+
+# PlatformIO
+firm/.pio/
+firm/.vscode/
+_backup/
+firm/_to_delete/
