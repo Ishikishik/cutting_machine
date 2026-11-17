@@ -126,6 +126,10 @@ const float RESONANCE_BAND_HI_MM_S = 190.0f;
 const float JOIN_GAP_MM = 0.3f;
 // ペンを上げての移動のあと、描き始める前に待つ時間の上限 [ms](移動の最高速度に比例。set settle。0 で切る)
 const uint32_t SETTLE_MS = 100;
+// 短い線(ペンを下ろしてから上げるまでの長さがこれ未満)は、加速しきれず共振の帯の中でぶれやすいので、
+// 別に決めた遅い速さで丁寧に描く(set shortlen / set shortspeed。shortlen 0 で切る)
+const float SHORT_STROKE_MM = 5.0f;
+const float SHORT_STROKE_SPEED_MM_S = 30.0f;
 
 // ---- モーター ----
 // 1 フルステップの分割数(1, 2, 4, 8, 16, 32, 64, 128 のどれか)
@@ -164,8 +168,8 @@ const float JUNCTION_DEVIATION_MM = 0.4f;   // 曲がり角で速さを保つ量
 const float POLYLINE_REVERSE_SPEED_MM_S = 30.0f;   // 線の途中でモーターの回る向きが変わる所の速さ [mm/s](set prev。15 → 30 にして、線の途中の乱れは出ず、描く時間が約 2 割短くなった)
 const int   MAX_PATH_POINTS    = 1500;      // 1 回の移動で使う点の上限
 const float MOVE_ACCEL_MM_S2   = 3000.0f;    // 描くときのペン先の加速度の上限 [mm/s^2](set accel)。wt accel 2000 3000 4000 で比べ、2000 は直線の加速中に波打ち(共振の帯に長くいる)、3000 が一番まっすぐだった
-const float TRAVEL_SPEED_MM_S  = 250.0f;     // ペンを上げて移動する速さ [mm/s](set travel)
-const float TRAVEL_ACCEL_MM_S2 = 5000.0f;    // ペンを上げて移動するときの加速度 [mm/s^2](3000 → 5000 で移動が約 1 割速く、ペンは落ちなかった。set taccel)
+const float TRAVEL_SPEED_MM_S  = 400.0f;     // ペンを上げて移動する速さ [mm/s](set travel)。250 → 400 で、引きずり線や描き始めのかぎは増えなかった
+const float TRAVEL_ACCEL_MM_S2 = 8000.0f;    // ペンを上げて移動するときの加速度 [mm/s^2](set taccel)。3000 → 5000 → 8000 と上げ、ペンは落ちなかった
 // 速く回すとモーターの逆起電力で電流が減り、トルクが落ちる。STCK では L6470 が補わないので、
 // 速さに応じて KVAL を上げる: KVAL = KVAL_BASE + KVAL_PER_FULL_STEP × 速さ [フルステップ/秒](KVAL_MAX まで)
 const uint8_t KVAL_BASE        = 0x60;       // 止まっているとき(Motors.cpp の初期値と同じにする)

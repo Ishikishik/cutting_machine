@@ -162,7 +162,11 @@ inline bool sdPlotDraw(const float *xs, const float *ys, int n, float speed, flo
   const uint32_t t0 = millis();
   float lx = fromX, ly = fromY;
   for (int i = 0; i < n; i++) { sdPlotTimes.drawMm += hypotf(xs[i] - lx, ys[i] - ly); lx = xs[i]; ly = ys[i]; }
-  const bool ok = plotterDrawPolyline(xs, ys, n, speed);
+  // 短い線(ペンを下ろしてから上げるまでがこのまとまりだけのもの)は、遅い速さで丁寧に描く
+  float len = 0;
+  lx = fromX; ly = fromY;
+  for (int i = 0; i < n; i++) { len += hypotf(xs[i] - lx, ys[i] - ly); lx = xs[i]; ly = ys[i]; }
+  const bool ok = plotterDrawPolyline(xs, ys, n, strokeSpeed(len, speed));
   sdPlotTimes.drawMs += millis() - t0;
   return ok;
 }
