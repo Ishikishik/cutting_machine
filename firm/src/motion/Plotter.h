@@ -150,7 +150,7 @@ inline bool runPath(int count, float speed, float reverseSpeed) {
   // ペンを上げて動くときは、線の質を気にしなくてよいので加速度を変えられる
   const float accel = penIsDown() ? tuning.drawAccel : tuning.travelAccel;
   const float maxStepRate = tuning.maxFullStepRate * MICROSTEPS;
-  planPathSpeed(path, count, speed, reverseSpeed, accel, maxStepRate);
+  planPathSpeed(path, count, speed, reverseSpeed, accel, maxStepRate, penIsDown());
   uint8_t kvalA = tuning.kvalBase, kvalB = tuning.kvalBase;
   const bool dynamicKval = tuning.kvalPerFullStep > 0;
 

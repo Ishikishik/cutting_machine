@@ -131,7 +131,7 @@ Web Serial または USB シリアルから 1 行で送る(115200bps)。時間�
 | `k x y` | (x, y) の IK の結果を表示する(動かない) |
 | `st` | 両方の L6470 の STATUS を表示する(動かないときの切り分け用。表示後にフラグを消す) |
 | `i` | L6470 を初期化し直す(12V を後から入れたとき) |
-| `set` | 速さなどの調整値を表示する。set 名前 値 で書き換える(再起動で元に戻る) rate(軸の速さの上限 フルステップ/秒)accel(描く加速度)travel(移動の速さ)taccel(移動の加速度) pull(ペンを引き込む時間 ms)penup / pendown(ペンの待ち時間 ms)kvslope(速さで KVAL を上げる量)kvmax(KVAL の上限)gridspeed(格子を描く速さ mm/s。Cal grid など)plotspeed(SD の絵を描く速さ mm/s)joingap(近い線をペンを上げずにつなぐ距離 mm)settle(移動のあと揺れが収まるまで待つ上限 ms)shortlen / shortspeed(この長さ mm 未満の線はこの速さ mm/s で描く)bandlo / bandhi(共振の帯 mm/s)autocal(1 なら SD の絵を描く前に毎回キャリブレーション、0 で切る)plotsync(0 で PlotSender の絵を受け取らない)fillpitch(塗りつぶしの輪の間隔 mm)fillcross(1 なら斜めの線で二度塗り)filledge(塗りの輪郭の速さ mm/s)fillspeed(塗りの内側の速さ mm/s) |
+| `set` | 速さなどの調整値を表示する。set 名前 値 で書き換える(再起動で元に戻る) rate(軸の速さの上限 フルステップ/秒)accel(描く加速度)travel(移動の速さ)taccel(移動の加速度) pull(ペンを引き込む時間 ms)penup / pendown(ペンの待ち時間 ms)kvslope(速さで KVAL を上げる量)kvmax(KVAL の上限)gridspeed(格子を描く速さ mm/s。Cal grid など)plotspeed(SD の絵を描く速さ mm/s)joingap(近い線をペンを上げずにつなぐ距離 mm)settle(移動のあと揺れが収まるまで待つ上限 ms)shortlen / shortspeed(この長さ mm 未満の線はこの速さ mm/s で描く)slowhump(1 なら帯の上まで加速しきれない線やカーブも shortspeed で描く)bandlo / bandhi(共振の帯 mm/s)autocal(1 なら SD の絵を描く前に毎回キャリブレーション、0 で切る)plotsync(0 で PlotSender の絵を受け取らない)fillpitch(塗りつぶしの輪の間隔 mm)fillcross(1 なら斜めの線で二度塗り)filledge(塗りの輪郭の速さ mm/s)fillspeed(塗りの内側の速さ mm/s) |
 | `kv n` | 両軸の KVAL(HOLD/RUN/ACC/DEC)を n にする(0x10〜0xA0。i で元に戻る。発熱に注意) |
 | `a, b` | A / B を STCK で 5 度動かす(もう片方の励磁は切る) |
 | `m, n` | A / B を L6470 自身の Move で 5 度動かす |

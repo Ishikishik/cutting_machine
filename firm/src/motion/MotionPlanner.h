@@ -83,8 +83,11 @@ inline void limitAcceleration(PathPoint *points, int count, float accel) {
 // 腕は B のモーターの 3.6° ごとの揺れで 13〜18 Hz ほどで共振し、90〜150 mm/s で描くと線が大きく波打つ。
 // 帯の中で速さが山になる区間(前後とも帯より遅い。短い直線やカーブ)は、帯の下(bandLo)まで落とす。
 // 帯の上(bandHi 以上)へ上がる途中・下がる途中は、加速度の上限で素早く通り抜けるのでそのままにする
-inline void avoidResonanceBand(PathPoint *points, int count, float accel) {
-  const float lo = tuning.bandLo, hi = tuning.bandHi;
+// drawing のとき(ペンを下ろして描くとき)で tuning.slowHump なら、帯より上まで加速しきれない区間(短い線、カーブ)は
+// 帯の下限ではなく短い線の速さ(tuning.shortSpeed)まで落として、時間をかけて丁寧に描く
+inline void avoidResonanceBand(PathPoint *points, int count, float accel, bool drawing) {
+  const float hi = tuning.bandHi;
+  const float lo = drawing && tuning.slowHump ? min(tuning.bandLo, tuning.shortSpeed) : tuning.bandLo;
   if (hi <= lo) return;
   for (int pass = 0; pass < 4; pass++) {
     bool changed = false;
@@ -93,7 +96,7 @@ inline void avoidResonanceBand(PathPoint *points, int count, float accel) {
       int j = i;
       while (j + 1 < count && points[j + 1].speed > lo && points[j + 1].speed < hi) j++;
       const float before = i > 0 ? points[i - 1].speed : 0, after = j + 1 < count ? points[j + 1].speed : 0;
-      if (before < hi && after < hi) {   // 帯の中の山(上へ抜けない)
+      if (before < hi && after < hi) {   // 帯の上へ抜けない山(加速しきれない)
         for (int k = i; k <= j; k++) points[k].speed = lo;
         changed = true;
       }
@@ -121,7 +124,7 @@ inline void smoothSpeeds(PathPoint *points, int count) {
 
 // 経路の速さを決める。端で遅く、途中は滑らかに変化させる 1 ステップでペンが大きく動く場所(y が小さい場所)と、モーターの回転が 逆になる場所では速さを落とす
 inline void planPathSpeed(PathPoint *points, int count, float maxSpeed, float reverseSpeed,
-                   float accel, float maxStepRate) {
+                   float accel, float maxStepRate, bool drawing = true) {
   applySpeedLimits(points, count, maxSpeed, reverseSpeed, maxStepRate);
   erodeSpeeds(points, count);
   // 両端は erode のあとで決める(先に入れると、端から tuning.smoothRadius 点が最低速度に張り付き、
@@ -129,7 +132,7 @@ inline void planPathSpeed(PathPoint *points, int count, float maxSpeed, float re
   points[0].speed = tuning.minSpeed;
   points[count - 1].speed = tuning.minSpeed;
   limitAcceleration(points, count, accel);
-  avoidResonanceBand(points, count, accel);
+  avoidResonanceBand(points, count, accel, drawing);
   smoothSpeeds(points, count);
   points[0].speed = tuning.minSpeed;
   points[count - 1].speed = tuning.minSpeed;

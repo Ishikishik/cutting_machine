@@ -129,7 +129,9 @@ const uint32_t SETTLE_MS = 100;
 // 短い線(ペンを下ろしてから上げるまでの長さがこれ未満)は、加速しきれず共振の帯の中でぶれやすいので、
 // 別に決めた遅い速さで丁寧に描く(set shortlen / set shortspeed。shortlen 0 で切る)
 const float SHORT_STROKE_MM = 5.0f;
-const float SHORT_STROKE_SPEED_MM_S = 30.0f;
+const float SHORT_STROKE_SPEED_MM_S = 20.0f;   // 30 → 20(遅くした効果をもう少し見るため)
+// 描くとき、帯の上(RESONANCE_BAND_HI)まで加速しきれない区間(短い線、カーブ)も SHORT_STROKE_SPEED で描く(set slowhump。0 で切ると帯の下限で描く)
+const bool SLOW_HUMP = true;
 
 // ---- モーター ----
 // 1 フルステップの分割数(1, 2, 4, 8, 16, 32, 64, 128 のどれか)
