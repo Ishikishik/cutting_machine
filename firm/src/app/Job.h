@@ -11,8 +11,10 @@
 #include "../comm/SerialLink.h"
 #include "../jobs/SdPlot.h"
 #include "../motion/Park.h"
+#include "../motion/PenWipe.h"
+#include "../jobs/LivePlot.h"
 
-enum class JobKind : uint8_t { None, Command, SdPlot };
+enum class JobKind : uint8_t { None, Command, SdPlot, Live };
 
 struct JobState {
   volatile bool busy = false;
@@ -56,6 +58,8 @@ inline void jobTaskMain(void *) {
         job.calibrating = false;
         if (!calibrated) sdPlotLastError = "calibration NG";
       }
+      // 描く前にペン先をぬぐう(天板の右の画用紙。失敗しても描く)
+      if (calibrated && !job.pauseRequested) penWipe();
       if (calibrated && !job.pauseRequested) next = sdPlotRun(job.path.c_str(), job.from, total, jobKeepGoing);
       else if (calibrated) sdPlotLastError = "stopped";   // キャリブレーション中に止めたときは描かない
       while (digitalRead(PIN_BTN2) == LOW) delay(10);   // BTN2 で止めたときは、離してから待機位置へ
@@ -63,6 +67,8 @@ inline void jobTaskMain(void *) {
       job.next = next;
       job.total = total;
       job.error = next < 0 ? sdPlotLastError : "";
+    } else if (kind == JobKind::Live) {
+      liveRun();   // PC のページから Web Serial で受け取って描く(jobs/LivePlot.h)
     } else if (kind == JobKind::Command) {
       handleCommand(job.command);
     }
@@ -106,6 +112,12 @@ inline bool jobStartSdPlot(const String &path, int from) {
   job.done = from;
   job.total = 0;
   return jobStart(JobKind::SdPlot);
+}
+
+// ライブ描画を始める → 動作中なら false
+inline bool jobStartLive() {
+  if (job.busy) return false;
+  return jobStart(JobKind::Live);
 }
 
 // 線の切れ目で一時停止する(SD の描画)

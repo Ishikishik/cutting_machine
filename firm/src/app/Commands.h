@@ -5,6 +5,9 @@
 #include "../jobs/PlotTest.h"
 #include "../jobs/FillTest.h"
 #include "../jobs/WaveTest.h"
+#include "../jobs/BacklashTest.h"
+#include "../motion/PenWipe.h"
+#include "../motion/Park.h"
 #include "../jobs/MotorTest.h"
 #include "../drivers/Pen.h"
 #include "../drivers/Motors.h"
@@ -239,6 +242,26 @@ inline void handleCommand(const String &command) {
     for (int k = 0; k < w.n; k++) {
       Serial.printf("  h %.0f  A cos %+.4f sin %+.4f  B cos %+.4f sin %+.4f\n", w.h[k], w.aCos[k], w.aSin[k], w.bCos[k], w.bSin[k]);
     }
+  }
+  else if (command == "wipe") {   // ペン先をぬぐう動作を試す(キャリブレーション済みのとき。set wipe 0 でも動く)
+    const bool was = tuning.wipe;
+    tuning.wipe = true;
+    if (penWipe()) parkNow();
+    tuning.wipe = was;
+  }
+  else if (command == "bt") runBacklashTest(0);   // カーブの途中の段を調べる(向きが変わる位置に印)
+  else if (command.startsWith("bt ")) {   // bt 速さ [助走 1/0] [描き始めの角度]
+    String rest = command.substring(3);
+    rest.trim();
+    float v[3] = {0, 0, 0};
+    for (int i = 0; i < 3 && rest.length() > 0; i++) {
+      v[i] = rest.toFloat();
+      const int sp = rest.indexOf(' ');
+      if (sp < 0) break;
+      rest = rest.substring(sp + 1);
+      rest.trim();
+    }
+    runBacklashTest(v[0], v[1] != 0, v[2]);
   }
   else if (command.startsWith("wt")) runWaveTest(command);   // 波打ちの調整用(set の値を変えて 1 行ずつ)
   else if (command == "ft") runFillTest(0);                              // 塗りつぶしの調整用(間隔を変えて 5 列)

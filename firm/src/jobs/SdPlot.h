@@ -10,6 +10,9 @@
 //   BEZ2 で印の bit1 があれば、線のあとに塗り: 塗りの数 uint16、塗りごとに 輪の数 uint8、
 //         輪ごとに 点の数 uint16、点 int16 x, y × 点の数(閉じた輪。外側と穴。偶奇規則で内側を塗る)。塗り方は jobs/Fill.h
 //   座標の単位は 0.01 mm。機械の座標(原点はモーター軸の中点、x は右、y は上)。紙は PAPER_* の範囲
+//   BEZ3(PlotSender の文字): 頭は BEZ2 と同じ。線の並びの中に「字」の項目を混ぜられる:
+//         区間の数が 0xFFFF なら字。フォントの番号 u8、文字コード u32、置き方 float × 6
+//         (字の座標 → 機械の座標 [mm] の 2×3 の行列。jobs/StrokeFont.h)。字の線は SD の /fonts/*.fnt から読んで、書き順どおりに描く
 #pragma once
 
 #include <Arduino.h>
@@ -22,10 +25,12 @@
 #include "../motion/Plotter.h"
 #include "../config/Tuning.h"
 #include "Fill.h"
+#include "StrokeFont.h"
 
 // 描く速さは tuning.plotSpeed(PlotterConfig.h の PLOT_SPEED_MM_S。set plotspeed で変えられる)
 const float BEZ_STEP_MM = 0.8f;          // 曲線を折れ線にするときの 1 本の長さ
 const float BEZ_UNIT_MM = 0.01f;
+const uint16_t BEZ_GLYPH = 0xFFFF;       // BEZ3 で、区間の数がこの値なら字の項目
 
 // .bez を前から順に読む
 class BezFile {
@@ -39,8 +44,9 @@ class BezFile {
   }
 
  public:
-  uint16_t strokes = 0;
+  uint16_t strokes = 0;   // 線の数(BEZ3 は字の項目も 1 つと数える)
   uint16_t fills = 0;   // 塗りの数(線のあと)
+  GlyphRef glyph;       // nextStroke が字の項目を読んだとき(segs == BEZ_GLYPH)の中身
 
   bool open(const char *path) {
     Spi2Lock lock;   // SD を読むところは全部ロックする(画面のタスクが LCD へ送るのと重ならないように)
@@ -105,10 +111,15 @@ class BezFile {
     return true;
   }
 
-  // 次の線の始点と区間の数を読む
+  // 次の線の始点と区間の数を読む。字の項目(segs == BEZ_GLYPH)なら中身を glyph に読む(x, y は 0)
   bool nextStroke(float &x, float &y, uint16_t &segs) {
     Spi2Lock lock;
-    return f_.read((uint8_t *)&segs, 2) == 2 && readI16(x) && readI16(y);
+    if (f_.read((uint8_t *)&segs, 2) != 2) return false;
+    if (segs == BEZ_GLYPH) {
+      x = y = 0;
+      return f_.read(&glyph.font, 1) == 1 && f_.read((uint8_t *)&glyph.cp, 4) == 4 && f_.read((uint8_t *)glyph.m, 24) == 24;
+    }
+    return readI16(x) && readI16(y);
   }
 
   // 次の区間を読む。c = {制御点1 x, y, 制御点2 x, y, 終点 x, y}
@@ -123,7 +134,8 @@ class BezFile {
     Spi2Lock lock;
     for (int i = 0; i < k; i++) {
       uint16_t segs;
-      if (f_.read((uint8_t *)&segs, 2) != 2 || !f_.seek(f_.position() + 4 + 12UL * segs)) return false;
+      if (f_.read((uint8_t *)&segs, 2) != 2) return false;
+      if (!f_.seek(f_.position() + (segs == BEZ_GLYPH ? 29UL : 4 + 12UL * segs))) return false;
     }
     return true;
   }
@@ -166,7 +178,9 @@ inline bool sdPlotDraw(const float *xs, const float *ys, int n, float speed, flo
   float len = 0;
   lx = fromX; ly = fromY;
   for (int i = 0; i < n; i++) { len += hypotf(xs[i] - lx, ys[i] - ly); lx = xs[i]; ly = ys[i]; }
+  plannerCurveLimit = true;   // 曲がりのきつい所だけ遅くする(MotionPlanner.h の curveSpeedLimit)
   const bool ok = plotterDrawPolyline(xs, ys, n, strokeSpeed(len, speed));
+  plannerCurveLimit = false;
   sdPlotTimes.drawMs += millis() - t0;
   return ok;
 }
@@ -200,6 +214,7 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
   plotterClearStop();
   Serial.printf("sdplot %s: %d / %d (strokes %d, fills %d)\n", path, from, total, strokes, bf.fills);
   sdPlotTimes = SdPlotTimes();
+  drawStats = DrawStats();
   penWaitMs = 0;
   penMoves = 0;
   const uint32_t startMs = millis();
@@ -228,7 +243,35 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
     pathPoints = 1;
     return r;
   };
+  int clamped = 0;   // 紙の範囲から少しはみ出して、範囲の端に寄せた点の数
+  int skipped = 0;   // 腕が届かないので描かずに飛ばした点の数
+  auto canDraw = [](float px, float py) { return isInMoveArea(px, py) && plotterReachable(px, py); };
   auto addPoint = [&](float px, float py) {
+    // 曲線の制御点の影響で、紙の端の線がわずかに外へ膨らむことがある。1 mm までは端に寄せて描く(それより外は止める)
+    const float cx = constrain(px, MOVE_X_MIN, MOVE_X_MAX), cy = constrain(py, MOVE_Y_MIN, MOVE_Y_MAX);
+    if ((cx != px || cy != py) && fabsf(cx - px) <= 1.0f && fabsf(cy - py) <= 1.0f) {
+      px = cx;
+      py = cy;
+      clamped++;
+    }
+    // 腕が届かない点(紙の角など)は描かずに飛ばす。前は 1 点でも届かないと絵の途中で止まり、残りの線と塗りが描かれなかった
+    if (!canDraw(px, py)) {
+      if (!flush()) return false;
+      if (penDownNow) { penUp(); penDownNow = false; }
+      skipped++;
+      lastX = px;
+      lastY = py;
+      return true;
+    }
+    if (!penDownNow) {   // 届かない所を抜けたら、ペンを上げて移動してから続きを描く
+      penUp();
+      if (!sdPlotTravelTo(px, py)) return false;
+      penDown();
+      penDownNow = true;
+      lastX = chunkX = px;
+      lastY = chunkY = py;
+      return true;
+    }
     const int add = max(1, (int)ceilf(hypotf(px - lastX, py - lastY) / SEGMENT_MM));
     if ((n == SD_CHUNK || pathPoints + add > MAX_PATH_POINTS - 10) && !flush()) return false;
     xs[n] = px;
@@ -240,36 +283,71 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
     return true;
   };
 
+  // 1 画(ペンを下ろす単位の線)を描く。getSeg(c) で区間を 1 つずつもらう(ファイルからでも、字のデータからでも)
+  auto drawStroke = [&](float x, float y, int segs, auto getSeg) {
+    {   // 線の始まりも、少しはみ出していれば端に寄せる(addPoint と同じ)
+      const float cx = constrain(x, MOVE_X_MIN, MOVE_X_MAX), cy = constrain(y, MOVE_Y_MIN, MOVE_Y_MAX);
+      if ((cx != x || cy != y) && fabsf(cx - x) <= 1.0f && fabsf(cy - y) <= 1.0f) { x = cx; y = cy; clamped++; }
+    }
+    if (penDownNow && hypotf(x - lastX, y - lastY) <= tuning.joinGap) {
+      if (!addPoint(x, y)) return false;   // ペンを下ろしたまま、次の線の始まりへ
+      joined++;
+    } else {
+      if (!flush()) return false;
+      penDownNow = false;
+      groupStart = s;
+      penUp();
+      if (canDraw(x, y)) {
+        if (!sdPlotTravelTo(x, y)) return false;
+        penDown();
+        penDownNow = true;
+        lastX = chunkX = x;
+        lastY = chunkY = y;
+      } else {   // 始まりが届かない所なら、届く所まで来たら addPoint が描き始める
+        skipped++;
+        lastX = x;
+        lastY = y;
+      }
+    }
+    float c[6];
+    for (int k = 0; k < segs; k++) {
+      if (!getSeg(c)) { sdPlotLastError = "bad file"; return false; }
+      const int steps = bezSteps(x, y, c);
+      for (int i = 1; i <= steps; i++) {
+        float px, py;
+        bezPoint(x, y, c, (float)i / steps, px, py);
+        if (!addPoint(px, py)) return false;
+      }
+      x = c[4];
+      y = c[5];
+    }
+    return true;
+  };
+  static Glyph glyph;   // 字の線(4 KB ほど。描くタスクのスタックに置かない)
+  int missingGlyphs = 0;
+
   for (; s < strokes; s++) {
     if (!keepGoing(s, total)) break;
     uint16_t segs;
     if (!bf.nextStroke(x, y, segs)) { ok = false; sdPlotLastError = "bad file"; break; }
-    if (penDownNow && hypotf(x - lastX, y - lastY) <= tuning.joinGap) {
-      ok = addPoint(x, y);   // ペンを下ろしたまま、次の線の始まりへ
-      joined++;
+    if (segs != BEZ_GLYPH) {
+      ok = drawStroke(x, y, segs, [&](float c[6]) { return bf.nextSeg(c); });
+    } else if (!strokeFontLoad(bf.glyph.font, bf.glyph.cp, glyph)) {
+      missingGlyphs++;   // SD にフォントがない、または字がない。飛ばして続ける
     } else {
-      ok = flush();
-      if (!ok) break;
-      penDownNow = false;
-      groupStart = s;
-      penUp();
-      if (!sdPlotTravelTo(x, y)) { ok = false; break; }
-      penDown();
-      penDownNow = true;
-      lastX = chunkX = x;
-      lastY = chunkY = y;
-    }
-    float c[6];
-    for (int k = 0; k < segs && ok; k++) {
-      if (!bf.nextSeg(c)) { ok = false; sdPlotLastError = "bad file"; break; }
-      const int steps = bezSteps(x, y, c);
-      for (int i = 1; i <= steps && ok; i++) {
-        float px, py;
-        bezPoint(x, y, c, (float)i / steps, px, py);
-        ok = addPoint(px, py);
+      // 字の画を 1 つずつ、機械の座標に直して描く(書き順どおり)
+      const GlyphRef &r = bf.glyph;
+      for (int j = 0; j < glyph.strokes && ok; j++) {
+        const float *p = glyph.pts + glyph.first[j];
+        float sx, sy;
+        glyphToMachine(r, p[0], p[1], sx, sy);
+        int k = 0;
+        ok = drawStroke(sx, sy, glyph.segs[j], [&](float c[6]) {
+          const float *q = p + 2 + 6 * k++;
+          for (int i = 0; i < 6; i += 2) glyphToMachine(r, q[i], q[i + 1], c[i], c[i + 1]);
+          return true;
+        });
       }
-      x = c[4];
-      y = c[5];
     }
     if (!ok) break;
   }
@@ -284,6 +362,9 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
       s = groupStart;   // 止めたときは、ペンを下ろしてからの線を最初から描き直す
     }
   }
+  if (missingGlyphs > 0) Serial.printf("sdplot: %d characters were not found in the SD font (/fonts)\n", missingGlyphs);
+  if (skipped > 0) Serial.printf("sdplot: %d points the arm cannot reach were skipped\n", skipped);
+  if (clamped > 0) Serial.printf("sdplot: %d points slightly outside the paper were moved to the edge\n", clamped);
   if (joined > 0) Serial.printf("sdplot: %d strokes joined without pen up (gap <= %.2f mm)\n", joined, tuning.joinGap);
   // 塗り(線を全部描けたときだけ。止めたときは s が線の番号のまま)
   if (s >= strokes && s < total) {
@@ -318,6 +399,17 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
                   totalS, t.drawMs / 1000.0f, t.drawMm, t.drawMs > 0 ? t.drawMm / (t.drawMs / 1000.0f) : 0.0f,
                   t.travelMs / 1000.0f, penWaitMs / 1000.0f, (unsigned long)penMoves, t.fillMs / 1000.0f,
                   totalS - (t.drawMs + t.travelMs + t.fillMs + penWaitMs) / 1000.0f);
+  }
+  {
+    // 描く時間の内訳: 速さが落ちた理由ごとの距離と、計画上の時間。actual との差は区間の切り替えなどの待ち
+    const DrawStats &d = drawStats;
+    float planned = 0;
+    for (int k = 0; k < SLOW_KINDS; k++) planned += d.sec[k];
+    Serial.printf("sdplot speed: %lu paths, moving %.1f s (planned %.1f s)\n", (unsigned long)d.paths, d.actualUs / 1e6f, planned);
+    for (int k = 0; k < SLOW_KINDS; k++) {
+      if (d.mm[k] <= 0) continue;
+      Serial.printf("  %-8s %6.0f mm  %5.1f s  avg %4.0f mm/s\n", SLOW_NAMES[k], d.mm[k], d.sec[k], d.mm[k] / d.sec[k]);
+    }
   }
   Serial.printf("sdplot end: %d / %d %s\n", s, total, s < 0 ? sdPlotLastError : "");
   return s;

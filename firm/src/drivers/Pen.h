@@ -60,6 +60,18 @@ inline void penUp() {
   lastPullMs = millis();
 }
 
+// 強く・長く引き込んでペンを上げる(ぬぐったあとなど、普段の引き込みでは上がりきらないとき)
+// pullV [V] で pullMs [ms] 引き込んでから、保持の電圧に下げる
+inline void penUpStrong(float pullV, uint32_t pullMs) {
+  ledcWrite(PIN_PEN, voltsToValue(pullV));
+  delay(pullMs);
+  ledcWrite(PIN_PEN, voltsToValue(holdVolts));
+  isDown = false;
+  delay(tuning.penUpMs);
+  penWaitMs += pullMs + tuning.penUpMs;
+  lastPullMs = millis();
+}
+
 // ペンを上げたまま移動する前に呼ぶ。保持が PEN_REFRESH_MS より長く続いていたら、引き込み直す
 // (キャリブレーションのあいだ保持だけで上げていて、振動でペンが落ち、開始点までの移動で線を引いていた)
 static const uint32_t PEN_REFRESH_MS = 3000;

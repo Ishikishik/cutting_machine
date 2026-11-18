@@ -32,8 +32,8 @@ inline KeyState keys[] = {
   {PIN_BTN2, Key::Stop, "stop", false, false},    // ブートボタンと兼用
 };
 
-const uint32_t KEY_DEBOUNCE_MS = 20;
-const uint32_t KEY_REPEAT_DELAY_MS = 400;
+const uint32_t KEY_DEBOUNCE_MS = 40;       // 20 → 40(一覧で 1 回押しただけなのに 2 つ進むことがあった)
+const uint32_t KEY_REPEAT_DELAY_MS = 600;   // 押し続けて繰り返し始めるまで。400 → 600(少し長く押しただけで 2 つ進まないように)
 const uint32_t KEY_REPEAT_MS = 120;
 const uint32_t KEY_LONG_MS = 600;   // これ以上押し続けたら長押し
 

@@ -58,7 +58,8 @@ inline bool bezReadHeader(File &f, uint16_t &strokes, PlotInfo *info = nullptr) 
   if (!f || f.read(h, 8) != 8) return false;
   memcpy(&strokes, h + 4, 2);
   if (memcmp(h, "BEZ1", 4) == 0) return true;
-  if (memcmp(h, "BEZ2", 4) != 0 || f.read(h + 8, BEZ2_HEAD - 8) != BEZ2_HEAD - 8) return false;
+  // BEZ3 は頭が BEZ2 と同じ(線の並びに字の項目を混ぜられる。jobs/SdPlot.h)
+  if ((memcmp(h, "BEZ2", 4) != 0 && memcmp(h, "BEZ3", 4) != 0) || f.read(h + 8, BEZ2_HEAD - 8) != BEZ2_HEAD - 8) return false;
   const uint8_t nameLen = h[7];
   char name[256];
   if (f.read((uint8_t *)name, nameLen) != nameLen) return false;

@@ -1,0 +1,10 @@
+{
+ "autodeskProduct": "Fusion",
+ "type": "script",
+ "author": "",
+ "description": {
+  "": "天板に ArUco マーカー(白い部分)を埋め込む"
+ },
+ "supportedOS": "windows|mac",
+ "editEnabled": true
+}

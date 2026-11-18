@@ -35,6 +35,8 @@ struct Tuning {
   float shortLen;          // これより短い線は shortSpeed で描く [mm]
   float shortSpeed;        // 短い線を描く速さ [mm/s]
   bool slowHump;           // 描くとき、加速しきれない区間も shortSpeed で描く(MotionPlanner.h)
+  bool wipe;               // 絵を描く前に、天板の右の画用紙でペン先をぬぐう(motion/PenWipe.h)
+  float curveAccel;        // 描くとき、曲がりのきつい所の速さを √(curveAccel × 曲率半径) までにする [mm/s²]。0 で切る
 };
 
 inline Tuning tuning = {
@@ -44,6 +46,7 @@ inline Tuning tuning = {
   KVAL_BASE, KVAL_PER_FULL_STEP, KVAL_MAX, GRID_SPEED_MM_S, PLOT_SPEED_MM_S,
   AUTO_CALIBRATE_BEFORE_PLOT, true, FILL_PITCH_MM, true, FILL_EDGE_SPEED_MM_S, FILL_SPEED_MM_S,
   RESONANCE_BAND_LO_MM_S, RESONANCE_BAND_HI_MM_S, JOIN_GAP_MM, SETTLE_MS, SHORT_STROKE_MM, SHORT_STROKE_SPEED_MM_S, SLOW_HUMP,
+  WIPE_BEFORE_PLOT, CURVE_ACCEL_MM_S2,
 };
 
 inline void report() {
@@ -56,9 +59,9 @@ inline void report() {
   Serial.printf("minspeed %.1f  smooth %d  jd %.2f  prev %.1f  lrev %.1f  gridspeed %.0f  plotspeed %.0f mm/s\n", tuning.minSpeed,
                 tuning.smoothRadius, tuning.junctionDeviation, tuning.polylineReverse, tuning.lineReverse, tuning.gridSpeed,
                 tuning.plotSpeed);
-  Serial.printf("autocal %d  plotsync %d  fillpitch %.2f mm  fillcross %d  filledge %.0f  fillspeed %.0f mm/s  band %.0f-%.0f mm/s  joingap %.2f mm  settle %lu ms  short %.1f mm @ %.0f mm/s  slowhump %d\n", tuning.autoCal ? 1 : 0,
+  Serial.printf("autocal %d  plotsync %d  fillpitch %.2f mm  fillcross %d  filledge %.0f  fillspeed %.0f mm/s  band %.0f-%.0f mm/s  joingap %.2f mm  settle %lu ms  short %.1f mm @ %.0f mm/s  slowhump %d  wipe %d  curveaccel %.0f\n", tuning.autoCal ? 1 : 0,
                 tuning.plotSync ? 1 : 0, tuning.fillPitch, tuning.fillCross ? 1 : 0, tuning.fillEdgeSpeed, tuning.fillSpeed,
-                tuning.bandLo, tuning.bandHi, tuning.joinGap, (unsigned long)tuning.settleMs, tuning.shortLen, tuning.shortSpeed, tuning.slowHump ? 1 : 0);
+                tuning.bandLo, tuning.bandHi, tuning.joinGap, (unsigned long)tuning.settleMs, tuning.shortLen, tuning.shortSpeed, tuning.slowHump ? 1 : 0, tuning.wipe ? 1 : 0, tuning.curveAccel);
 }
 
 // 線を描く速さ: 長さ lengthMm の線が短ければ、短い線の速さにする(SdPlot と試し描きで使う)
@@ -109,6 +112,8 @@ inline bool tuningCommand(const String &command) {
   else if (n == "shortlen") tuning.shortLen = constrain(value, 0.0f, 50.0f);
   else if (n == "shortspeed") tuning.shortSpeed = constrain(value, 5.0f, 400.0f);
   else if (n == "slowhump") tuning.slowHump = value != 0;
+  else if (n == "wipe") tuning.wipe = value != 0;
+  else if (n == "curveaccel") tuning.curveAccel = constrain(value, 0.0f, 20000.0f);
   else {
     Serial.printf("unknown: %s\n", name);
     return true;

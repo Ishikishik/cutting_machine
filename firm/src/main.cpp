@@ -16,6 +16,9 @@
 // シリアルで受けた 1 行を処理する
 void handleSerialLine(const String &command) {
   if (command == "x") jobRequestStop();                      // 動作を止める
+  else if (command.startsWith("L ")) liveReceive(command);    // ライブ描画の項目(jobs/LivePlot.h)
+  else if (command == "lend") liveEndRequested = true;        // ライブ描画を終える
+  else if (command == "live") { if (!jobStartLive()) sendText("busy (send x to stop)"); }
   else if (isQuickCommand(command)) handleCommand(command);   // 動かさないものは、その場で
   else if (!jobStartCommand(command)) sendText("busy (send x to stop)");
 }
@@ -42,6 +45,7 @@ void uiTaskMain(void *) {
 }
 
 void setup() {
+  Serial.setRxBufferSize(4096);   // ライブ描画の項目(1 行 1 KB ほど)を取りこぼさないように(jobs/LivePlot.h)
   Serial.begin(115200);
   delay(1500);
   sendText("firm start");

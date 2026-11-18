@@ -155,6 +155,26 @@ inline bool runPath(int count, float speed, float reverseSpeed) {
   const bool dynamicKval = tuning.kvalPerFullStep > 0;
 
   // 点の間を止まらずにつなぐ。次の区間はパルスの間隔が空かないようにすぐ始める
+  // 描くとき: 区間ごとに、速さが落ちた理由で距離と計画上の時間を数える
+  const bool stats = penIsDown();
+  if (stats) {
+    drawStats.paths++;
+    for (int i = 1; i < count; i++) {
+      const float d = hypotf(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+      const float v = (path[i - 1].speed + path[i].speed) / 2;
+      if (d <= 0 || v <= 0) continue;
+      const PathPoint &p = path[i];
+      uint8_t why;
+      if (p.why == SLOW_BAND) why = SLOW_BAND;
+      else if (p.speed < 0.9f * p.lim) why = SLOW_ACCEL;
+      else if (p.why != SLOW_NONE) why = p.why;
+      else if (speed < tuning.plotSpeed * 0.99f) why = SLOW_SHORT;
+      else why = SLOW_NONE;
+      drawStats.mm[why] += d;
+      drawStats.sec[why] += d / v;
+    }
+  }
+  const uint32_t runStartUs = micros();
   motorsWake();
   stepper.beginPath();
   for (int i = 1; i < count; i++) {
@@ -190,6 +210,7 @@ inline bool runPath(int count, float speed, float reverseSpeed) {
     lastUy = penIsDown() ? path[i].uy : 0;
   }
   if (dynamicKval) { applyKval(motorA, 0, kvalA); applyKval(motorB, 0, kvalB); }   // 止まったら元の値
+  if (stats) drawStats.actualUs += micros() - runStartUs;
   return true;
 }
 
@@ -280,6 +301,8 @@ inline bool plotterDrawPolyline(const float *xs, const float *ys, int n, float s
       float cx, cy;
       commandPoint(p.x, p.y, p.ux, p.uy, cx, cy);
       if (!isInMoveArea(p.x, p.y) || !inverseKinematics(cx, cy, p.thetaL, p.thetaR)) {
+        // どこで止まったかをシリアルに出す(領域の外か、腕が届かない(IK が解けない)か)
+        Serial.printf("out of area at (%.2f, %.2f)%s\n", p.x, p.y, isInMoveArea(p.x, p.y) ? " (unreachable)" : "");
         lastError = "out of area";
         return false;
       }

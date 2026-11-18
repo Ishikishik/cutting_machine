@@ -18,19 +18,62 @@ static const char *QR_URL_BASE = "HTTPS://PLOTSENDER.OTTERSTB.COM/T/";
 inline bool timeSynced = false;
 inline uint32_t lastSentMinute = 0;
 
-// Wi-Fi に接続する。最大 15 秒待つ → 接続できたら true
-inline bool wifiConnect(const char *ssid, const char *pass) {
+// Wi-Fi に接続する。最大 waitMs 待つ → 接続できたら true
+inline bool wifiConnect(const char *ssid, const char *pass, uint32_t waitMs = 15000) {
   WiFi.persistent(false);  // 描画中にフラッシュへ書き込まないようにする
+  WiFi.disconnect();
   WiFi.begin(ssid, pass);
-  for (int i = 0; i < 150 && WiFi.status() != WL_CONNECTED; i++) delay(100);
+  for (uint32_t i = 0; i < waitMs / 100 && WiFi.status() != WL_CONNECTED; i++) delay(100);
   return WiFi.status() == WL_CONNECTED;
 }
 
-// NTP サーバーから現在時刻を取得して時計を合わせる。最大 10 秒待つ → 成功したら true
+// secret.cpp の WIFI_NETWORKS のうち、見えているもので電波の一番強いものの番号を返す → 番号(見えなければ -1)
+inline int wifiStrongestKnown() {
+  WiFi.mode(WIFI_STA);
+  const int found = WiFi.scanNetworks();
+  int best = -1;
+  int32_t bestRssi = -1000;
+  for (int i = 0; i < found; i++) {
+    for (size_t k = 0; k < WIFI_NETWORK_COUNT; k++) {
+      if (WiFi.SSID(i) == WIFI_NETWORKS[k].ssid && WiFi.RSSI(i) > bestRssi) {
+        best = (int)k;
+        bestRssi = WiFi.RSSI(i);
+      }
+    }
+  }
+  WiFi.scanDelete();
+  return best;
+}
+
+// 起動時に Wi-Fi を試す時間 [ms](探す時間を含む)。つながらなくても、そのまま使い始める
+// (Wi-Fi なしでも描ける。あとから wifiService が 20 秒ごとに繋ぎ直す)
+static const uint32_t WIFI_BOOT_MS = 5000;
+
+// 一覧の Wi-Fi のどれかにつなぐ(起動時)。電波の一番強いものから試し、だめなら残りを順に試す。
+// 全部で WIFI_BOOT_MS まで → 接続できたら true
+inline bool wifiConnectAny() {
+  if (WIFI_NETWORK_COUNT == 0) return false;
+  const uint32_t start = millis();
+  const int first = wifiStrongestKnown();
+  for (size_t n = 0; n < WIFI_NETWORK_COUNT; n++) {
+    const uint32_t used = millis() - start;
+    if (used >= WIFI_BOOT_MS) break;
+    const size_t k = first < 0 ? n : (first + n) % WIFI_NETWORK_COUNT;
+    Serial.printf("wifi: trying %s\n", WIFI_NETWORKS[k].ssid);
+    if (wifiConnect(WIFI_NETWORKS[k].ssid, WIFI_NETWORKS[k].pass, WIFI_BOOT_MS - used)) {
+      Serial.printf("wifi: connected to %s\n", WIFI_NETWORKS[k].ssid);
+      return true;
+    }
+  }
+  return false;
+}
+
+// NTP サーバーから現在時刻を取得して時計を合わせる。最大 3 秒待つ → 成功したら true
+// (間に合わなくても、wifiService があとで合わせる)
 inline bool syncTime() {
   configTzTime("JST-9", "ntp.nict.jp", "pool.ntp.org");
   struct tm t;
-  return getLocalTime(&t, 10000);
+  return getLocalTime(&t, 3000);
 }
 
 // 起動時に Wi-Fi か時刻合わせに失敗したときに、後から繋ぎ直す。画面のタスクで毎回呼ぶ(待たずにすぐ戻る)
@@ -45,9 +88,14 @@ inline bool wifiService() {
     timeRequested = false;
     if (now - lastTry < 20000) return false;   // 20 秒ごとに繋ぎ直す
     lastTry = now;
-    sendText("wifi: retry");
+    // 一覧の Wi-Fi を 1 つずつ順に試す(待たずに戻る。つながるまで 20 秒ごとに次へ)
+    static size_t next = 0;
+    if (WIFI_NETWORK_COUNT == 0) return false;
+    const WifiNetwork &w = WIFI_NETWORKS[next % WIFI_NETWORK_COUNT];
+    next++;
+    Serial.printf("wifi: retry (%s)\n", w.ssid);
     WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASS);
+    WiFi.begin(w.ssid, w.pass);
     return false;
   }
   if (!timeRequested) {
@@ -92,7 +140,7 @@ inline String totp(const uint8_t *key, size_t keyLen, uint32_t stepSec) {
 
 // Wi-Fi 接続と時刻合わせを行い、結果を送る
 inline void totpBegin() {
-  bool wifiOk = wifiConnect(WIFI_SSID, WIFI_PASS);
+  bool wifiOk = wifiConnectAny();
   sendText(wifiOk ? "wifi ok" : "wifi failed");
   timeSynced = wifiOk && syncTime();
   sendText(timeSynced ? "time ok" : "time failed");

@@ -99,6 +99,22 @@ const float PARK_Y = 95.0f;
 const float PARK_VIA_X = 0.0f;
 const float PARK_VIA_Y = 100.0f;
 
+// ---- ペン先をぬぐう(motion/PenWipe.h) ----
+// 天板の右の 2 つのマーカー(x -81、y 90 と y 136)の間に貼った画用紙の中央。絵を描く前(キャリブレーションのあと)に、
+// ここでペンを下ろして WIPE_LEN_MM を WIPE_STROKES 往復する(set wipe 0 で切る)。腕が届くことは設計の寸法の IK で確かめた
+const bool  WIPE_BEFORE_PLOT = true;
+const float WIPE_X = -82.0f;
+const float WIPE_Y = 109.0f;
+const float WIPE_LEN_MM = 10.0f;
+const int   WIPE_STROKES = 5;
+const float WIPE_SPEED_MM_S = 40.0f;
+// ぬぐったあと、ペンを上げてから動き出すまで待つ時間 [ms]。普段のペン上げ(引き込み 40 + 待ち 30 ms)では
+// 画用紙から上がりきらないうちに動き出し、画用紙から絵の描き始めまで線を引いてしまった
+// ぬぐったあとは、普段(5 V、40 ms)より強く長く引き込む。待つだけでは上がらなかった(引き込む力が足りない)
+const float    WIPE_PULL_V  = 7.5f;    // PEN_MAX_V まで
+const uint32_t WIPE_PULL_MS = 200;
+const uint32_t WIPE_LIFT_MS = 1000;   // 300 でも足りなかった。1 回だけの動作なので長めに待ち、待ったあともう一度引き込む
+
 // ---- 格子のテスト ----
 const float GRID_PITCH_MM = 10.0f;         // 線の間隔
 // 描く速さ [mm/s]。モーターのむら(3.6 度周期)が腕を揺する周波数は速さに比例し、90〜150 mm/s で腕が共振して線の波が大きくなる。
@@ -125,13 +141,17 @@ const float RESONANCE_BAND_HI_MM_S = 190.0f;
 // ペンの線の太さくらいなら、つないだ跡はほとんど見えない
 const float JOIN_GAP_MM = 0.3f;
 // ペンを上げての移動のあと、描き始める前に待つ時間の上限 [ms](移動の最高速度に比例。set settle。0 で切る)
-const uint32_t SETTLE_MS = 100;
+const uint32_t SETTLE_MS = 30;   // 100 → 30(えるの絵で移動 16.4 → 14.7 秒、線の頭は乱れなかった)
 // 短い線(ペンを下ろしてから上げるまでの長さがこれ未満)は、加速しきれず共振の帯の中でぶれやすいので、
 // 別に決めた遅い速さで丁寧に描く(set shortlen / set shortspeed。shortlen 0 で切る)
 const float SHORT_STROKE_MM = 5.0f;
-const float SHORT_STROKE_SPEED_MM_S = 20.0f;   // 30 → 20(遅くした効果をもう少し見るため)
+const float SHORT_STROKE_SPEED_MM_S = 60.0f;   // 20 → 60(神奈川沖浪裏で 20・40・60 を比べ、質はほとんど変わらず、描く時間は 295 → 222 秒)
 // 描くとき、帯の上(RESONANCE_BAND_HI)まで加速しきれない区間(短い線、カーブ)も SHORT_STROKE_SPEED で描く(set slowhump。0 で切ると帯の下限で描く)
 const bool SLOW_HUMP = true;
+// 描くとき、曲がりのきつい所だけ遅くする: 曲率半径 R [mm] の所の速さを √(CURVE_ACCEL × R) までにする(set curveaccel。0 で切る)
+// 長い線やゆるい曲線は速いまま(見せる速さ)、顔の細かい線や小さな曲線は丁寧に描く
+// 1500 なら R 3 mm で 67 mm/s、R 10 mm で 122 mm/s、R 25 mm 以上で 190 mm/s(共振の帯の上)以上
+const float CURVE_ACCEL_MM_S2 = 1500.0f;
 
 // ---- モーター ----
 // 1 フルステップの分割数(1, 2, 4, 8, 16, 32, 64, 128 のどれか)
@@ -167,7 +187,7 @@ const float SEGMENT_MM         = 0.5f;      // 直線を分割する長さ [mm]
 // 折れ線(msg の文字など)の曲がり角で落とす速さを決める量 [mm](大きいほど角を速く回るが、角が丸まる)
 const float JUNCTION_DEVIATION_MM = 0.4f;   // 曲がり角で速さを保つ量 [mm](set jd。0.2 → 0.4 にして、曲がり角は丸まりすぎなかった)
 // 折れ線で、モーターの回転が逆になる場所の速さ [mm/s](直線の移動は REVERSE_SPEED_MM_S)
-const float POLYLINE_REVERSE_SPEED_MM_S = 30.0f;   // 線の途中でモーターの回る向きが変わる所の速さ [mm/s](set prev。15 → 30 にして、線の途中の乱れは出ず、描く時間が約 2 割短くなった)
+const float POLYLINE_REVERSE_SPEED_MM_S = 60.0f;   // 線の途中でモーターの回る向きが変わる所の速さ [mm/s](set prev。15 → 30 → 60。60 はえるの絵で 82.5 → 79.0 秒、線の乱れは出なかった)
 const int   MAX_PATH_POINTS    = 1500;      // 1 回の移動で使う点の上限
 const float MOVE_ACCEL_MM_S2   = 3000.0f;    // 描くときのペン先の加速度の上限 [mm/s^2](set accel)。wt accel 2000 3000 4000 で比べ、2000 は直線の加速中に波打ち(共振の帯に長くいる)、3000 が一番まっすぐだった
 const float TRAVEL_SPEED_MM_S  = 400.0f;     // ペンを上げて移動する速さ [mm/s](set travel)。250 → 400 で、引きずり線や描き始めのかぎは増えなかった
@@ -177,7 +197,7 @@ const float TRAVEL_ACCEL_MM_S2 = 8000.0f;    // ペンを上げて移動する�
 const uint8_t KVAL_BASE        = 0x60;       // 止まっているとき(Motors.cpp の初期値と同じにする)
 const float   KVAL_PER_FULL_STEP = 0.0f;     // 0 なら上げない(set kvslope で試せる)
 const uint8_t KVAL_MAX         = 0xA0;       // 上限(発熱に注意。set kvmax)
-const int   SMOOTH_RADIUS      = 4;         // 速度をならす範囲(前後の点の数)。大きいほど滑らかで遅い
+const int   SMOOTH_RADIUS      = 2;         // 速度をならす範囲(前後の点の数)。大きいほど滑らかで遅い。4 → 2(えるの絵で 93.5 → 82.5 秒、線の質は変わらず)
 const float MIN_SPEED_MM_S     = 5.0f;      // 動き始めと止まる直前の速さ [mm/s]
 const float REVERSE_SPEED_MM_S = 5.0f;      // モーターの回転が逆になる場所の速さ [mm/s]
 // 1 フルステップでペン先がこれ以上動く場所では、比例して速さを落とす(y が小さい場所)

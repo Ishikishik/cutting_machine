@@ -17,7 +17,20 @@ struct PathPoint {
   float speed;           // この点の速さ [mm/s]。planPathSpeed が書き込む
   float cap;             // この点の速さの上限 [mm/s](曲がり角で落とすため)。制限しないなら大きな値
   float ux, uy;          // この点へ来る向き(単位ベクトル)。向きのずれの補正に使う
+  float lim;             // applySpeedLimits が決めた上限 [mm/s](遅くなった理由を数えるため)
+  uint8_t why;           // lim を決めた理由(SLOW_*)。avoidResonanceBand で落とした点は SLOW_BAND
 };
+
+// 描く速さが落ちた理由(DrawStats で、その理由で遅くなった距離と時間を数える)
+enum : uint8_t { SLOW_NONE, SLOW_STEPRATE, SLOW_CORNER, SLOW_CURVE, SLOW_REVERSE, SLOW_BAND, SLOW_ACCEL, SLOW_SHORT, SLOW_KINDS };
+inline const char *const SLOW_NAMES[SLOW_KINDS] = {"full", "steprate", "corner", "curve", "reverse", "band", "accel", "short"};
+struct DrawStats {
+  float mm[SLOW_KINDS] = {};
+  float sec[SLOW_KINDS] = {};   // 計画上の時間
+  uint32_t actualUs = 0;         // 実際に動いた時間(区間の切り替えの待ちを含む)
+  uint32_t paths = 0;
+};
+inline DrawStats drawStats;   // ペンを下ろして動いた分だけ数える(jobs/SdPlot.h が始めに消して、最後に出す)
 
 // 2 点の間の距離を返す → 距離 [mm]
 inline float pointDistance(const PathPoint &a, const PathPoint &b) {
@@ -29,18 +42,43 @@ inline float axisSteps(const PathPoint &a, const PathPoint &b) {
   return max(fabsf(b.thetaL - a.thetaL), fabsf(b.thetaR - a.thetaR)) * STEPS_PER_DEGREE;
 }
 
-// 各点の速度の上限を求める
+// 点 i の曲がりのきつさから決まる速さの上限: √(tuning.curveAccel × 曲率半径)
+// 曲率半径は、前後 CURVE_SPAN_MM ほど離れた 2 点と点 i の 3 点を通る円の半径(点の間隔が細かいので、1 点ずつだと誤差が大きい)
+const float CURVE_SPAN_MM = 1.0f;
+// 曲がりで遅くするのは絵の線を描くときだけ(jobs/SdPlot.h が描く間だけ true にする)。塗りの内側や試し描きは速いまま
+inline bool plannerCurveLimit = false;
+inline float curveSpeedLimit(const PathPoint *points, int count, int i) {
+  const int k = max(1, (int)lroundf(CURVE_SPAN_MM / SEGMENT_MM));
+  if (i - k < 0 || i + k >= count) return 1e9f;
+  const PathPoint &a = points[i - k], &b = points[i], &c = points[i + k];
+  const float ab = pointDistance(a, b), bc = pointDistance(b, c), ca = pointDistance(c, a);
+  const float cross = fabsf((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));   // 三角形の面積の 2 倍
+  if (cross < 1e-6f) return 1e9f;   // まっすぐ
+  const float radius = ab * bc * ca / (2 * cross);
+  return sqrtf(tuning.curveAccel * radius);
+}
+
+// 各点の速度の上限を求める(drawing のときは、曲がりのきつい所も遅くする)
 inline void applySpeedLimits(PathPoint *points, int count, float maxSpeed, float reverseSpeed,
-                             float maxStepRate) {
+                             float maxStepRate, bool drawing = false) {
   for (int i = 0; i < count; i++) {
     const PathPoint &a = points[max(i - 1, 0)];
     const PathPoint &b = points[min(i + 1, count - 1)];
     const float steps = max(axisSteps(a, b), 0.001f);
     const float mmPerStep = pointDistance(a, b) / steps;
 
-    float limit = min(min(maxSpeed, points[i].cap), maxStepRate * mmPerStep);
-    if (mmPerStep > SENSITIVE_MM_PER_STEP) limit *= SENSITIVE_MM_PER_STEP / mmPerStep;
+    uint8_t why = SLOW_NONE;
+    float limit = maxSpeed;
+    if (points[i].cap < limit) { limit = points[i].cap; why = SLOW_CORNER; }
+    float stepLimit = maxStepRate * mmPerStep;
+    if (mmPerStep > SENSITIVE_MM_PER_STEP) stepLimit = min(stepLimit, limit * SENSITIVE_MM_PER_STEP / mmPerStep);
+    if (stepLimit < limit) { limit = stepLimit; why = SLOW_STEPRATE; }
+    if (drawing && plannerCurveLimit && tuning.curveAccel > 0) {
+      const float c = curveSpeedLimit(points, count, i);
+      if (c < limit) { limit = c; why = SLOW_CURVE; }
+    }
     points[i].speed = limit;
+    points[i].why = why;
   }
 
   // 軸の回転が逆になる場所。向きの切り替えで一瞬止まるので、速さを落としておく
@@ -49,9 +87,9 @@ inline void applySpeedLimits(PathPoint *points, int count, float maxSpeed, float
     const float l1 = points[i + 1].thetaL - points[i].thetaL;
     const float r0 = points[i].thetaR - points[i - 1].thetaR;
     const float r1 = points[i + 1].thetaR - points[i].thetaR;
-    if (l0 * l1 < 0 || r0 * r1 < 0) points[i].speed = min(points[i].speed, reverseSpeed);
+    if ((l0 * l1 < 0 || r0 * r1 < 0) && reverseSpeed < points[i].speed) { points[i].speed = reverseSpeed; points[i].why = SLOW_REVERSE; }
   }
-
+  for (int i = 0; i < count; i++) points[i].lim = points[i].speed;
 }
 
 // 各点の速さを、前後 tuning.smoothRadius 点の中の最小値にする あとで平均をとっても、元の上限を超えないようにするため
@@ -97,7 +135,7 @@ inline void avoidResonanceBand(PathPoint *points, int count, float accel, bool d
       while (j + 1 < count && points[j + 1].speed > lo && points[j + 1].speed < hi) j++;
       const float before = i > 0 ? points[i - 1].speed : 0, after = j + 1 < count ? points[j + 1].speed : 0;
       if (before < hi && after < hi) {   // 帯の上へ抜けない山(加速しきれない)
-        for (int k = i; k <= j; k++) points[k].speed = lo;
+        for (int k = i; k <= j; k++) { points[k].speed = lo; points[k].why = SLOW_BAND; }
         changed = true;
       }
       i = j + 1;
@@ -125,7 +163,7 @@ inline void smoothSpeeds(PathPoint *points, int count) {
 // 経路の速さを決める。端で遅く、途中は滑らかに変化させる 1 ステップでペンが大きく動く場所(y が小さい場所)と、モーターの回転が 逆になる場所では速さを落とす
 inline void planPathSpeed(PathPoint *points, int count, float maxSpeed, float reverseSpeed,
                    float accel, float maxStepRate, bool drawing = true) {
-  applySpeedLimits(points, count, maxSpeed, reverseSpeed, maxStepRate);
+  applySpeedLimits(points, count, maxSpeed, reverseSpeed, maxStepRate, drawing);
   erodeSpeeds(points, count);
   // 両端は erode のあとで決める(先に入れると、端から tuning.smoothRadius 点が最低速度に張り付き、
   // 短い移動ほど遅くなる)。端からの立ち上がりは limitAcceleration で決まる

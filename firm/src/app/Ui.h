@@ -1,8 +1,10 @@
 // 画面とボタンでの操作
 //
 // 上のタブ: ペン(SD のデータを描く)、>_(手動の操作)。右上は PlotSender の QR コード(選べない、常に表示)
-// ジョイスティックで選んで押し込みで決定。BACK(BTN1)でタブへ戻る
-// ペンのタブ: 左にプレビュー、下に 削除 / 一時停止 / 再生、右に SD のファイル一覧(+ で次のページ)
+// ジョイスティックで選んで押し込みで決定。BACK(BTN1)で 1 つ前へ戻る
+// ペンのタブ: 左にプレビュー、下に 削除 / 一時停止 / 再生、右に SD のファイル一覧
+//   一覧: 上下で選ぶ(ページの端でさらに進むと次・前のページ)。押し込みで下の 3 つのボタンへ
+//   ボタン: 右・上下で 削除 → 一時停止 → 再生 → 削除 … と回る(ジョイスティックの左は壊れているため)。押し込みで実行、BACK で一覧へ戻る
 #pragma once
 
 #include <Arduino.h>
@@ -39,7 +41,7 @@ const int BTN_X[3] = {8, 57, 106};
 const int LIST_X = 154, LIST_W = 78, ROW_H = 26;
 const int MENU_PITCH = 23, MENU_H = 21, MENU_ROWS = 7;   // >_ のタブは 7 行ずつ見せてスクロール
 const int LIST_ROWS = 4;
-const int MORE_Y = BTN_Y;
+const int PAGE_Y = BTN_Y + BTN_H / 2;   // 一覧の下のページ番号(選べない)
 
 enum class Tab : uint8_t { Plot, Manual, Setting };
 enum class Focus : uint8_t { Tabs, List, Buttons, Menu };
@@ -60,7 +62,6 @@ struct UiState {
   Tab tab = Tab::Plot;
   Focus focus = Focus::Tabs;
   int sel = 0;            // 選んでいるファイル
-  bool onMore = false;    // 「+」を選んでいる
   int button = BTN_PLAY;
   int menu = 0;
   int previewOf = -1;     // プレビューを描いたファイル
@@ -245,7 +246,33 @@ inline void renderPreview() {
   }
   float x, y, c[6];
   uint16_t segs;
+  static Glyph glyph;   // 字の線(BEZ3 の字の項目。jobs/StrokeFont.h)
   for (int s = 0; s < bf.strokes && bf.nextStroke(x, y, segs); s++) {
+    if (segs == BEZ_GLYPH) {   // 字: SD のフォントから線を読んで、画ごとに折れ線で描く(なければ飛ばす)
+      if (!strokeFontLoad(bf.glyph.font, bf.glyph.cp, glyph)) continue;
+      for (int j = 0; j < glyph.strokes; j++) {
+        const float *p = glyph.pts + glyph.first[j];
+        float gx = p[0], gy = p[1], mx, my;
+        glyphToMachine(bf.glyph, gx, gy, mx, my);
+        int lx = px(mx), ly = py(my);
+        for (int k = 0; k < glyph.segs[j]; k++) {
+          const float *q = p + 2 + 6 * k;
+          for (int i = 1; i <= 4; i++) {
+            const float t = i / 4.0f, u = 1 - t;
+            const float bx = u * u * u * gx + 3 * u * u * t * q[0] + 3 * u * t * t * q[2] + t * t * t * q[4];
+            const float by = u * u * u * gy + 3 * u * u * t * q[1] + 3 * u * t * t * q[3] + t * t * t * q[5];
+            glyphToMachine(bf.glyph, bx, by, mx, my);
+            const int nx = px(mx), ny = py(my);
+            g.drawLine(lx, ly, nx, ny, UI_INK);
+            lx = nx;
+            ly = ny;
+          }
+          gx = q[4];
+          gy = q[5];
+        }
+      }
+      continue;
+    }
     int lx = px(x), ly = py(y);
     for (int k = 0; k < segs && bf.nextSeg(c); k++) {
       for (int i = 1; i <= 6; i++) {
@@ -300,7 +327,7 @@ inline void drawList() {
       canvas.fillRect(LIST_X, y, LIST_W, ROW_H, UI_PANEL);
       continue;
     }
-    const bool selected = i == ui.sel && !ui.onMore;
+    const bool selected = i == ui.sel;
     uiBox(LIST_X, y, LIST_W, ROW_H, selected, ui.focus == Focus::List);
     // 名前は PlotSender で付けたもの(BEZ1 はファイル名)。星の絵は左に ★(自動では消えない)
     const PlotInfo &info = plotInfo[i];
@@ -312,8 +339,9 @@ inline void drawList() {
     uiTextJa(info.name, tx, y + ROW_H / 2, ui.paused && plotFiles[i] == ui.jobName ? UI_FOCUS : UI_TEXT,
              UI_PANEL, LIST_X + LIST_W - 4 - tx);
   }
-  uiBox(LIST_X, MORE_Y, LIST_W, BTN_H, ui.onMore, ui.focus == Focus::List);
-  uiText("+  " + String(currentPage() + 1) + "/" + String(pageCount()), LIST_X + LIST_W / 2, MORE_Y + BTN_H / 2,
+  // ページ番号(表示だけ。一覧の端でさらに上下に進むとページが変わる)
+  canvas.fillRect(LIST_X, BTN_Y, LIST_W, BTN_H, UI_PANEL);
+  uiText(String(currentPage() + 1) + " / " + String(pageCount()), LIST_X + LIST_W / 2, PAGE_Y,
          UI_TEXT, UI_PANEL, textdatum_t::middle_center);
 }
 
@@ -437,7 +465,6 @@ inline void selectTab(Tab t) {
   if (t == Tab::Plot) {
     sdListPlots();
     ui.sel = constrain(ui.sel, 0, max(0, plotFileCount - 1));
-    ui.onMore = false;
     ui.previewOf = -1;
     plotSyncSoon();   // PlotSender から届いている絵がないか、すぐ確認する
   }
@@ -556,22 +583,17 @@ inline void onKeyTabs(Key k) {
 }
 
 inline void onKeyList(Key k) {
-  const int first = currentPage() * LIST_ROWS;
-  const int last = min(first + LIST_ROWS, plotFileCount) - 1;
   if (k == Key::Up) {
-    if (ui.onMore) ui.onMore = false;
-    else if (ui.sel > first) ui.sel--;
+    // 1 つ上へ。ページの一番上でさらに上なら前のページの一番下へ(全体の一番上ならタブへ)
+    if (ui.sel > 0) ui.sel--;
     else ui.focus = Focus::Tabs;
   } else if (k == Key::Down) {
-    if (ui.sel < last) ui.sel++;
-    else ui.onMore = true;
-  } else if (k == Key::Home) {   // 右の長押し: 一番左のボタン(削除)へ
+    // 1 つ下へ。ページの一番下でさらに下なら次のページの一番上へ(全体の一番下ではそのまま)
+    if (ui.sel < plotFileCount - 1) ui.sel++;
+  } else if (k == Key::Home) {   // 右の長押し: 削除のボタンへ
     ui.focus = Focus::Buttons;
     ui.button = BTN_TRASH;
-  } else if (k == Key::Center && ui.onMore) {
-    ui.sel = (currentPage() + 1) % pageCount() * LIST_ROWS;
-    ui.onMore = false;
-  } else if (k == Key::Center) {   // ファイルを押したら再生ボタンへ
+  } else if (k == Key::Center) {   // ファイルを押したら下の 3 つのボタンへ(再生を選んだ状態)
     ui.focus = Focus::Buttons;
     ui.button = BTN_PLAY;
   } else {
@@ -581,12 +603,11 @@ inline void onKeyList(Key k) {
 }
 
 inline void onKeyButtons(Key k) {
-  if (k == Key::Up) ui.focus = Focus::Tabs;
-  else if (k == Key::Home) ui.button = BTN_TRASH;   // 右の長押し: 一番左のボタンへ
-  else if (k == Key::Right) {
-    if (ui.button < BTN_PLAY) ui.button++;
-    else if (plotFileCount > 0) ui.focus = Focus::List;
-  } else if (k == Key::Center) {
+  // 3 つのボタンを回って選ぶ(左が使えないので、右と下は次へ、上は前へ。端から反対の端へ回る)
+  if (k == Key::Right || k == Key::Down) ui.button = (ui.button + 1) % 3;
+  else if (k == Key::Up) ui.button = (ui.button + 2) % 3;
+  else if (k == Key::Home) ui.button = BTN_TRASH;   // 右の長押し: 削除へ
+  else if (k == Key::Center) {
     pressPlotButton();
     return;
   } else {
@@ -645,8 +666,12 @@ inline bool uiLoop() {
     else if (motorsReady()) { plotterSetCalibrated(false); motorsRelease(); }
     return true;
   }
-  if (k == Key::Back) {
-    if (ui.focus != Focus::Tabs) { ui.focus = Focus::Tabs; uiRedraw(); uiPresent(); }
+  if (k == Key::Back) {   // 1 つ前へ: ボタン → 一覧 → タブ
+    if (ui.focus == Focus::Buttons && plotFileCount > 0) ui.focus = Focus::List;
+    else if (ui.focus != Focus::Tabs) ui.focus = Focus::Tabs;
+    else return true;
+    uiRedraw();
+    uiPresent();
     return true;
   }
   switch (ui.focus) {

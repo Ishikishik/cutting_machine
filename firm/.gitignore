@@ -3,3 +3,6 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+# 字の線のデータ(ShujiDB から tools/make_font.py で作る。フォント由来なので公開しない。SD カードに入れる)
+sd/fonts/*.fnt

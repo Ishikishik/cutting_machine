@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "TCS40DPR") (type "KiCad") (uri "${KIPRJMOD}/../lib/footprints/TCS40DPR.pretty") (options "") (descr ""))
+)
