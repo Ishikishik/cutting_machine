@@ -77,6 +77,8 @@ NVS と SD(/correction.bin)に保存して使う(次の起動でも使う。フ�
 
 ## SD の描画データ(.bez、仮の形式)
 
+選ぶ画面のプレビューは、一度描いたら SD の `/prevcache/<ファイル名>.prv` に保存し、次からはそれを読む(字の多い絵でもすぐ出る)。絵やフォントが変わったら自動で描き直す。消しても困らない(次に選んだときに作り直す)。
+
 SD カードの `/plots` に置く。形式は `src/jobs/SdPlot.h` の先頭に書いてある(3 次ベジェ曲線、座標は 0.01 mm 単位の機械の座標)。
 `tools/make_bez.py` で作れる(`python3 tools/make_bez.py` でサンプルを 3 つ作る)。
 
@@ -107,6 +109,8 @@ Web Serial または USB シリアルから 1 行で送る(115200bps)。時間�
 | `cg0` | `cg` と同じだが、補正を切って格子を描く(補正データを新しく作るとき) |
 | `cgw` | 波の係数の写真用の格子: 補正の表は使い、角度のむら(wave)と向きのずれ(dir)の補正だけを切って描く |
 | `wipe` | ペン先をぬぐう動作を試す(天板の右の画用紙で 10 mm を 5 往復。絵を描く前はキャリブレーションのあとに自動でする。set wipe 0 で切る) |
+| `write` / `write [h\|v] [大きさ mm]` | シリアルで打った文をタイプライターのように書く(h 横書き・v 縦書き、1 字の大きさ 2〜40 mm。既定は h 8)。キャリブレーションとペンぬぐいのあと "write ready"。その後に送った行を 1 行ずつ紙の左上(縦書きは右上)から書き、行の終わりで改行、紙の端で折り返す(1 行書き終わると "wd")。キャリブレーション中に送った行も書く。3 秒打たなければ待機位置でペンを下ろして待つ。紙がいっぱいになったら "write: paper full" で終わる。字は SD の /fonts/klee.fnt |
+| `endwrite` | write をやめる(受け取った行を書き終えてから待機位置へ。"write end")。`x` ならすぐ止める |
 | `bt` / `bt 速さ [助走 1/0] [始点の角度]` | カーブの段を調べる試し描き(最後の 30 度は描かず、描き始めと描き終わりを離す。助走 `1` で描き始めに 2 mm の助走。始点の角度は機械の座標で、0 は前から見て 9 時): 半径 15 mm の丸を 2 つ(前から見て左は反時計回り、右は時計回り)描き、モーター A の回る向きが変わる所に印 1 本、B に印 2 本を付ける。丸の段や平らな所が印と重なればガタが原因。速さの既定は shortspeed |
 | `wt 名前 値…` | 波打ちの調整用: `set 名前 値` を値ごとに変えて、横の直線・丸・斜めの線を 1 行ずつ描く(6 行まで、紙の奥から手前へ。行の左の短い線の本数が行の番号)。終わったら設定を元に戻す。例 `wt kvslope 0 0.05 0.1 0.2`、`wt bandlo 30 40 55` |
 | `ft` / `ft 間隔` | 塗りつぶしの調整用: 小さな点・丸・穴あきの丸・四角・輪を、輪の間隔 0.25/0.30/0.35/0.40/0.50 mm で 5 列塗る(前から見て左から 1〜5 列目。列の手前の短い線の本数が列の番号)。`ft 0.3` なら間隔 0.3 mm で 1 列だけ。前にキャリブレーションをする。決めた間隔は `set fillpitch` で使う |
@@ -133,7 +137,7 @@ Web Serial または USB シリアルから 1 行で送る(115200bps)。時間�
 | `k x y` | (x, y) の IK の結果を表示する(動かない) |
 | `st` | 両方の L6470 の STATUS を表示する(動かないときの切り分け用。表示後にフラグを消す) |
 | `i` | L6470 を初期化し直す(12V を後から入れたとき) |
-| `set` | 速さなどの調整値を表示する。set 名前 値 で書き換える(再起動で元に戻る) rate(軸の速さの上限 フルステップ/秒)accel(描く加速度)travel(移動の速さ)taccel(移動の加速度) pull(ペンを引き込む時間 ms)penup / pendown(ペンの待ち時間 ms)kvslope(速さで KVAL を上げる量)kvmax(KVAL の上限)gridspeed(格子を描く速さ mm/s。Cal grid など)plotspeed(SD の絵を描く速さ mm/s)joingap(近い線をペンを上げずにつなぐ距離 mm)settle(移動のあと揺れが収まるまで待つ上限 ms)shortlen / shortspeed(この長さ mm 未満の線はこの速さ mm/s で描く)slowhump(1 なら帯の上まで加速しきれない線やカーブも shortspeed で描く)wipe(1 なら絵を描く前にペン先をぬぐう)curveaccel(絵の線で、曲がりのきつい所の速さを √(curveaccel × 曲率半径 mm) までにする mm/s²。0 で切る)bandlo / bandhi(共振の帯 mm/s)autocal(1 なら SD の絵を描く前に毎回キャリブレーション、0 で切る)plotsync(0 で PlotSender の絵を受け取らない)fillpitch(塗りつぶしの輪の間隔 mm)fillcross(1 なら斜めの線で二度塗り)filledge(塗りの輪郭の速さ mm/s)fillspeed(塗りの内側の速さ mm/s) |
+| `set` | 速さなどの調整値を表示する。set 名前 値 で書き換える(再起動で元に戻る) rate(軸の速さの上限 フルステップ/秒)accel(描く加速度)travel(移動の速さ)taccel(移動の加速度) pull(ペンを引き込む時間 ms)penup / pendown(ペンの待ち時間 ms)kvslope(速さで KVAL を上げる量)kvmax(KVAL の上限)gridspeed(格子を描く速さ mm/s。Cal grid など)plotspeed(SD の絵を描く速さ mm/s)joingap(近い線をペンを上げずにつなぐ距離 mm)settle(移動のあと揺れが収まるまで待つ上限 ms)shortlen / shortspeed(この長さ mm 未満の線はこの速さ mm/s で描く)slowhump(1 なら帯の上まで加速しきれない線やカーブも shortspeed で描く)wipe(1 なら絵を描く前にペン先をぬぐう)curveaccel(絵の線で、曲がりのきつい所の速さを √(curveaccel × 曲率半径 mm) までにする mm/s²。0 で切る)strongx / strongv / strongms(ペンが x < strongx mm にあるときは strongv V で strongms ms 引き込んでペンを上げる。紙の右側で上がりにくいため。既定 -30 / 6.5 / 80、strongx -999 で切る)bandlo / bandhi(共振の帯 mm/s)autocal(1 なら SD の絵を描く前に毎回キャリブレーション、0 で切る)plotsync(0 で PlotSender の絵を受け取らない)fillpitch(塗りつぶしの輪の間隔 mm)fillcross(1 なら斜めの線で二度塗り)filledge(塗りの輪郭の速さ mm/s)fillspeed(塗りの内側の速さ mm/s) |
 | `kv n` | 両軸の KVAL(HOLD/RUN/ACC/DEC)を n にする(0x10〜0xA0。i で元に戻る。発熱に注意) |
 | `a, b` | A / B を STCK で 5 度動かす(もう片方の励磁は切る) |
 | `m, n` | A / B を L6470 自身の Move で 5 度動かす |

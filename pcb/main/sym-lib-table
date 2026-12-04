@@ -17,4 +17,7 @@
 	(lib (name "S3B-PH-SM4-TB") (type "KiCad") (uri "${KIPRJMOD}/../lib/symbols/S3B-PH-SM4-TB.kicad_sym") (options "") (descr ""))
 	(lib (name "CDRH6D38NP-220NC") (type "KiCad") (uri "${KIPRJMOD}/../lib/symbols/CDRH6D38NP-220NC.kicad_sym") (options "") (descr ""))
 	(lib (name "TCS40DPR") (type "KiCad") (uri "${KIPRJMOD}/../lib/symbols/TCS40DPR.kicad_sym") (options "") (descr ""))
+	(lib (name "LQH5BPB100MT0L") (type "KiCad") (uri "${KIPRJMOD}/../lib/symbols/LQH5BPB100MT0L.kicad_sym") (options "") (descr ""))
+	(lib (name "NJL7302L-F3") (type "KiCad") (uri "${KIPRJMOD}/../lib/symbols/NJL7302L-F3.kicad_sym") (options "") (descr ""))
+	(lib (name "XC8114AA01PR-G") (type "KiCad") (uri "/Users/kawashimasatoshishin/cutting_machine/pcb/lib/symbols/XC8114AA01PR-G.kicad_sym") (options "") (descr ""))
 )

@@ -29,7 +29,11 @@ lib/
 | 2213SM-xxG(Neltron) | 2.54mm 2 列 表面実装ピンヘッダー(秋月 106098 の 2×20 を切って使う) | 標準 `Connector_Generic:Conn_02xNN_Odd_Even` | ✓(自作 2×3・2×5) | ✗ | データシートの推奨パターン(パッド 1.00×2.30、列間 6.20)から作成。奇数番と偶数番が向かい合う並び。ライブラリ名 `Neltron_2213SM` |
 | S3B-PH-SM4-TB | JST PH 3P 横向き表面実装(ホールセンサー用。秋月・千石になく、マルツで取り寄せ) | ✓ | ✓ | ✓ | Component Search Engine。1〜3 番 + 固定用パッド 4・5(はんだ付けのみ) |
 | CDRH6D38NP-220NC | 22µH 1.3A パワーインダクタ(RT8250 の L1、千石 7AMA-LDE4) | ✓ | ✓ | ✗ | Component Search Engine(3D モデルなし) |
+| LQH5BPB100MT0L | 10µH パワーインダクタ(RT8250 の L1、3.3V 化で CDRH6D38NP-220NC から変更。村田 LQH5BPB100MT0、秋月 115628。5×5×2mm、ΔL 2.0A / ΔT 1.6A、DCR 127.2mΩ) | ✓ | ✓ | ✓ | SnapMagic(旧 SnapEDA)。メーカー推奨ランド(1.85×4.1mm ×2、中心間 3.65mm)。フットプリント名は `IND_LQH5BPB100MT0L` |
+| NJL7302L-F3 | 照度センサー(フォトトランジスタ、otter-device-link の受光用。ADC1 の GPIO3 で読む予定) | ✓ | ✓ | △ | kawaeyes のライブラリから流用(シンボル・FP: Component Search Engine / 3D: データシート外形から作った簡易モデル)。スルーホール 2 ピン 2.54mm。ピン: 1 C(コレクタ、角パッド), 2 E(エミッタ) |
+| XC8114AA01PR-G | 理想ダイオード付きロードスイッチ 3A(Torex、秋月 131335)。3.3V の OR 用に 2 個(RT8250 側 / TPS1117 側、旧 D6・D5 の置き換え) | ✓(自作) | ✓(自作) | ✗ | Component Search Engine のダウンロードが 503 で止まっていたため、Torex の sot-89-5-pkg.pdf の参考パターン寸法から作成。ピン: 1 VSS, 2 EP(中央の大パッド、上下両側のリード。VSS につなぐ), 3 EN, 4 VIN, 5 VOUT。上段 5・2・4 / 下段 1・2・3、ピッチ 1.5mm。EN は開放だとスタンバイなので VIN へ。CSE が復旧したら正式データに差し替える |
 | TCS40DPR | ホールセンサー(`pcb/censor/` のセンサー基板で使用) | ✓ | ✓ | ✓ | Component Search Engine。ピン: 1 VCC, 2 VOUT, 3 GND。フットプリント名は `2SC2712GRLF` |
+| MTB7D0N06RJ3 | Nch MOSFET 60V 53A(CYStech、TO-252、6mΩ@VGS=10V / 9.5mΩ@4.5V、秋月 117191。秋月の表記は MTB7D0N6RJ3) | 標準 `Device:Q_NMOS_GDS` | 標準 `Package_TO_SOT_SMD:TO-252-2` | 標準 | Component Search Engine に登録なし。TO-252 は規格パッケージなので KiCad 標準ライブラリを使う。ピン: 1 G, 2 D(タブ), 3 S。VGS(th) 1〜2.5V |
 
 ## 部品を追加するとき
 

@@ -324,6 +324,7 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
     return true;
   };
   static Glyph glyph;   // 字の線(4 KB ほど。描くタスクのスタックに置かない)
+  strokeFontBegin();    // 字のたびにフォントを開き直さない(jobs/StrokeFont.h)
   int missingGlyphs = 0;
 
   for (; s < strokes; s++) {
@@ -390,6 +391,7 @@ inline int sdPlotRun(const char *path, int from, int &total, bool (*keepGoing)(i
     }
   }
   penUp();
+  strokeFontEnd();
   bf.close();
   {
     const SdPlotTimes &t = sdPlotTimes;

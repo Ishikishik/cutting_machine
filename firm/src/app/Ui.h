@@ -223,7 +223,64 @@ inline int previewY(float y) {
   return PREV_Y + PREV_H / 2 + (int)lroundf((y - (PAPER_Y_MIN + PAPER_Y_MAX) / 2) * scale);
 }
 
-// 選んだファイルを紙の上に描いたときの様子を previewSpr に描く
+// ---- プレビューの保存(SD の PREVIEW_DIR) ----
+// 字の多い絵は、プレビューを描くのに何秒もかかる(字ごとに SD のフォントを読む)。描いたプレビューの画素を SD に保存し、
+// 次からはそれを読むだけにする(140×92×2 = 26 KB)。絵のファイルの大きさ・更新時刻、フォントの大きさが変わったら描き直す
+// 形式: "PRV1"、幅 u16、高さ u16、鍵 u32 × 3、画素(RGB565、スプライトのバッファそのまま)
+struct PreviewKey { uint32_t v[3]; };
+
+inline PreviewKey previewKeyOf(const String &name) {
+  PreviewKey k = {{0, 0, 0}};
+  Spi2Lock lock;
+  File f = SD.open(sdPlotPath(name), FILE_READ);
+  if (f) { k.v[0] = f.size(); k.v[1] = (uint32_t)f.getLastWrite(); f.close(); }
+  File font = SD.open(STROKE_FONT_FILES[0], FILE_READ);
+  if (font) { k.v[2] = font.size(); font.close(); }
+  return k;
+}
+
+inline bool previewCacheLoad(const String &name, const PreviewKey &key) {
+  LGFX_Sprite &g = previewSpr;
+  if (!g.getBuffer()) return false;
+  Spi2Lock lock;
+  File f = SD.open(sdPreviewPath(name), FILE_READ);
+  if (!f) return false;
+  uint8_t head[20];
+  bool ok = f.read(head, 20) == 20 && memcmp(head, "PRV1", 4) == 0;
+  uint16_t w = 0, h = 0;
+  PreviewKey k;
+  if (ok) {
+    memcpy(&w, head + 4, 2);
+    memcpy(&h, head + 6, 2);
+    memcpy(k.v, head + 8, 12);
+    ok = w == PREV_W && h == PREV_H && memcmp(k.v, key.v, 12) == 0;
+  }
+  const size_t bytes = (size_t)PREV_W * PREV_H * 2;
+  ok = ok && f.read((uint8_t *)g.getBuffer(), bytes) == bytes;
+  f.close();
+  return ok;
+}
+
+inline void previewCacheSave(const String &name, const PreviewKey &key) {
+  LGFX_Sprite &g = previewSpr;
+  if (!g.getBuffer()) return;
+  Spi2Lock lock;
+  if (!SD.exists(PREVIEW_DIR)) SD.mkdir(PREVIEW_DIR);
+  File f = SD.open(sdPreviewPath(name), FILE_WRITE);
+  if (!f) return;
+  uint8_t head[20];
+  memcpy(head, "PRV1", 4);
+  const uint16_t w = PREV_W, h = PREV_H;
+  memcpy(head + 4, &w, 2);
+  memcpy(head + 6, &h, 2);
+  memcpy(head + 8, key.v, 12);
+  const size_t bytes = (size_t)PREV_W * PREV_H * 2;
+  const bool ok = f.write(head, 20) == 20 && f.write((const uint8_t *)g.getBuffer(), bytes) == bytes;
+  f.close();
+  if (!ok) SD.remove(sdPreviewPath(name));
+}
+
+// 選んだファイルを紙の上に描いたときの様子を previewSpr に描く(保存したプレビューがあればそれを読む)
 inline void renderPreview() {
   LGFX_Sprite &g = previewSpr;
   auto px = [](float x) { return previewX(x) - PREV_X; };
@@ -237,6 +294,10 @@ inline void renderPreview() {
     g.drawString(sdReady ? "No .bez in /plots" : "No SD card", PREV_W / 2, PREV_H / 2);
     return;
   }
+  const String name = plotFiles[ui.sel];
+  const PreviewKey key = previewKeyOf(name);
+  if (previewCacheLoad(name, key)) return;
+  g.fillScreen(UI_BG);   // 読みかけで失敗したときのために消しておく
   g.drawRect(px(PAPER_X_MAX), py(PAPER_Y_MIN), px(PAPER_X_MIN) - px(PAPER_X_MAX) + 1, py(PAPER_Y_MAX) - py(PAPER_Y_MIN) + 1, UI_DIM);
   BezFile bf;
   if (!bf.open(sdPlotPath(plotFiles[ui.sel]).c_str())) {
@@ -247,7 +308,9 @@ inline void renderPreview() {
   float x, y, c[6];
   uint16_t segs;
   static Glyph glyph;   // 字の線(BEZ3 の字の項目。jobs/StrokeFont.h)
+  strokeFontBegin();    // 字のたびにフォントを開き直さない
   for (int s = 0; s < bf.strokes && bf.nextStroke(x, y, segs); s++) {
+    if ((s & 63) == 63) vTaskDelay(1);   // 長いプレビューでも、ほかのタスク(ウォッチドッグ)を止めない
     if (segs == BEZ_GLYPH) {   // 字: SD のフォントから線を読んで、画ごとに折れ線で描く(なければ飛ばす)
       if (!strokeFontLoad(bf.glyph.font, bf.glyph.cp, glyph)) continue;
       for (int j = 0; j < glyph.strokes; j++) {
@@ -287,7 +350,9 @@ inline void renderPreview() {
       y = c[5];
     }
   }
+  strokeFontEnd();
   bf.close();
+  previewCacheSave(name, key);
 }
 
 inline void drawStatus() {
@@ -327,17 +392,24 @@ inline void drawList() {
       canvas.fillRect(LIST_X, y, LIST_W, ROW_H, UI_PANEL);
       continue;
     }
+    // 選んでいるファイルは、下のボタンを操作しているときも分かるように地の色を変える(枠が黄色なのは一覧を操作しているとき)
+    // 一時停止しているファイルは、名前の左に一時停止の印(前は名前を黄色にしていて、選んでいる印と紛らわしかった)
     const bool selected = i == ui.sel;
-    uiBox(LIST_X, y, LIST_W, ROW_H, selected, ui.focus == Focus::List);
+    const uint16_t fill = selected ? UI_DIM : UI_PANEL;
+    uiBox(LIST_X, y, LIST_W, ROW_H, selected, ui.focus == Focus::List, fill);
     // 名前は PlotSender で付けたもの(BEZ1 はファイル名)。星の絵は左に ★(自動では消えない)
     const PlotInfo &info = plotInfo[i];
     int tx = LIST_X + 5;
+    if (ui.paused && plotFiles[i] == ui.jobName) {
+      canvas.fillRect(tx, y + ROW_H / 2 - 5, 3, 11, UI_FOCUS);
+      canvas.fillRect(tx + 5, y + ROW_H / 2 - 5, 3, 11, UI_FOCUS);
+      tx += 12;
+    }
     if (info.starred) {
-      uiTextJa("★", tx, y + ROW_H / 2, UI_FOCUS, UI_PANEL, 14);
+      uiTextJa("★", tx, y + ROW_H / 2, UI_FOCUS, fill, 14);
       tx += 13;
     }
-    uiTextJa(info.name, tx, y + ROW_H / 2, ui.paused && plotFiles[i] == ui.jobName ? UI_FOCUS : UI_TEXT,
-             UI_PANEL, LIST_X + LIST_W - 4 - tx);
+    uiTextJa(info.name, tx, y + ROW_H / 2, UI_TEXT, fill, LIST_X + LIST_W - 4 - tx);
   }
   // ページ番号(表示だけ。一覧の端でさらに上下に進むとページが変わる)
   canvas.fillRect(LIST_X, BTN_Y, LIST_W, BTN_H, UI_PANEL);

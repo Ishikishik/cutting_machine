@@ -326,6 +326,12 @@ inline bool plotterDrawPolyline(const float *xs, const float *ys, int n, float s
 }
 
 // 補正テーブルを考えたうえで、(x, y) の IK が解けるかを調べる(動かない) → 解けるなら true
+// ペンが上がりにくい所(紙の右側。drivers/Pen.h の penStrongHere)にいるか
+inline bool plotterPenStrongHere() {
+  float x, y;
+  return plotterGetPosition(x, y) && x < tuning.strongX;
+}
+
 inline bool plotterReachable(float x, float y) {
   float cx, cy, thetaL, thetaR;
   correctionApply(x, y, cx, cy);

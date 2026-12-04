@@ -80,6 +80,10 @@
         [
           "silk_over_copper|220629318|95586667|3dbecbf7-f48a-4bb8-b133-79ba3bbcb71b|ddb79a97-e740-47ac-bb09-8483f0ac1c80",
           ""
+        ],
+        [
+          "unconnected_items|201725000|94575000|F.Cu|4|fd426b15-c1a9-4a8e-9346-939b03d37534|6b738ba6-4577-4488-9bfe-8c718f6b47b1",
+          ""
         ]
       ],
       "meta": {
@@ -778,7 +782,7 @@
         "uuid": "bef151a4-e193-4159-89fc-3773c779f2f0"
       }
     ],
-    "used_designators": "",
+    "used_designators": "#PWR50",
     "variants": []
   },
   "sheets": [

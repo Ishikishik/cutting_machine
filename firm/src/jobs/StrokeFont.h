@@ -34,28 +34,94 @@ struct Glyph {
   float pts[GLYPH_MAX_STROKES * 2 + GLYPH_MAX_SEGS * 6];
 };
 
+// 字をたくさん読むとき(絵の描画・プレビュー)は、strokeFontBegin() 〜 strokeFontEnd() の間、フォントのファイルを
+// 開いたままにして目次を PSRAM に読んでおく。1 字ごとにファイルを開いて目次を探すと、1000 字の文で何秒もかかり、
+// 画面のタスクではタスクのウォッチドッグで再起動していた(プレビューで Wi-Fi / NTP の画面に戻っていた)
+struct StrokeFontCache {
+  int users = 0;
+  int font = -1;       // 開いているフォント
+  File f;
+  uint32_t *index = nullptr;   // 目次(文字コード, 位置)× count
+  uint16_t count = 0;
+};
+inline StrokeFontCache strokeFontCache;
+
+inline void strokeFontBegin() {
+  Spi2Lock lock;
+  strokeFontCache.users++;
+}
+inline void strokeFontEnd() {
+  Spi2Lock lock;
+  StrokeFontCache &c = strokeFontCache;
+  if (c.users > 0 && --c.users > 0) return;
+  if (c.f) c.f.close();
+  free(c.index);
+  c.index = nullptr;
+  c.count = 0;
+  c.font = -1;
+}
+
+// ファイルの頭を読む → 字の数(読めなければ -1)
+inline int strokeFontHead(File &f) {
+  uint8_t head[8];
+  if (!f.seek(0) || f.read(head, 8) != 8 || memcmp(head, "FNT1", 4) != 0) return -1;
+  uint16_t count;
+  memcpy(&count, head + 6, 2);
+  return count;
+}
+
 // 字を読む → 読めたら true(フォントがない、字がない、壊れているときは false)
 inline bool strokeFontLoad(uint8_t font, uint32_t cp, Glyph &g) {
   g.strokes = 0;
   if (font >= STROKE_FONT_COUNT) return false;
   Spi2Lock lock;
-  File f = SD.open(STROKE_FONT_FILES[font], FILE_READ);
-  if (!f) return false;
-  uint8_t head[8];
-  bool ok = f.read(head, 8) == 8 && memcmp(head, "FNT1", 4) == 0;
-  uint16_t count = 0;
-  if (ok) memcpy(&count, head + 6, 2);
-  // 目次を二分探索する
+  StrokeFontCache &fc = strokeFontCache;
+  const bool cached = fc.users > 0;
+  File own;
+  File *fp = &own;
+  bool ok = true;
   uint32_t off = 0;
-  int lo = 0, hi = (int)count - 1;
   bool found = false;
-  while (ok && lo <= hi) {
-    const int mid = (lo + hi) / 2;
-    uint32_t e[2];
-    if (!f.seek(8 + 8UL * mid) || f.read((uint8_t *)e, 8) != 8) { ok = false; break; }
-    if (e[0] == cp) { off = e[1]; found = true; break; }
-    if (e[0] < cp) lo = mid + 1; else hi = mid - 1;
+  if (cached) {
+    if (fc.font != font) {   // 開き直して目次を読む
+      if (fc.f) fc.f.close();
+      free(fc.index);
+      fc.index = nullptr;
+      fc.font = font;
+      fc.f = SD.open(STROKE_FONT_FILES[font], FILE_READ);
+      const int n = fc.f ? strokeFontHead(fc.f) : -1;
+      fc.count = n > 0 ? n : 0;
+      if (fc.count) {
+        fc.index = (uint32_t *)heap_caps_malloc(8UL * fc.count, MALLOC_CAP_SPIRAM);
+        if (!fc.index || fc.f.read((uint8_t *)fc.index, 8UL * fc.count) != 8UL * fc.count) { free(fc.index); fc.index = nullptr; fc.count = 0; }
+      }
+      if (!fc.count) Serial.printf("font: cannot read %s\n", STROKE_FONT_FILES[font]);
+    }
+    if (!fc.index) return false;
+    fp = &fc.f;
+    int lo = 0, hi = (int)fc.count - 1;
+    while (lo <= hi) {
+      const int mid = (lo + hi) / 2;
+      const uint32_t k = fc.index[2 * mid];
+      if (k == cp) { off = fc.index[2 * mid + 1]; found = true; break; }
+      if (k < cp) lo = mid + 1; else hi = mid - 1;
+    }
+  } else {
+    own = SD.open(STROKE_FONT_FILES[font], FILE_READ);
+    if (!own) return false;
+    const int count = strokeFontHead(own);
+    ok = count >= 0;
+    // 目次を二分探索する
+    int lo = 0, hi = count - 1;
+    while (ok && lo <= hi) {
+      const int mid = (lo + hi) / 2;
+      uint32_t e[2];
+      if (!own.seek(8 + 8UL * mid) || own.read((uint8_t *)e, 8) != 8) { ok = false; break; }
+      if (e[0] == cp) { off = e[1]; found = true; break; }
+      if (e[0] < cp) lo = mid + 1; else hi = mid - 1;
+    }
   }
+  File &f = *fp;
   ok = ok && found && f.seek(off);
   uint8_t strokes = 0;
   ok = ok && f.read(&strokes, 1) == 1 && strokes <= GLYPH_MAX_STROKES;
@@ -76,7 +142,7 @@ inline bool strokeFontLoad(uint8_t font, uint32_t cp, Glyph &g) {
     }
     segTotal += n;
   }
-  f.close();
+  if (!cached) own.close();
   if (ok) g.strokes = strokes;
   return ok;
 }

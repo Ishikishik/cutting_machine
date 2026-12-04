@@ -37,6 +37,9 @@ struct Tuning {
   bool slowHump;           // 描くとき、加速しきれない区間も shortSpeed で描く(MotionPlanner.h)
   bool wipe;               // 絵を描く前に、天板の右の画用紙でペン先をぬぐう(motion/PenWipe.h)
   float curveAccel;        // 描くとき、曲がりのきつい所の速さを √(curveAccel × 曲率半径) までにする [mm/s²]。0 で切る
+  float strongX;           // ペンが x < strongX にあるときは、強く長く引き込んでペンを上げる [mm](drivers/Pen.h)
+  float strongV;           // そのときの引き込む電圧 [V]
+  uint32_t strongMs;       // そのときの引き込む時間 [ms]
 };
 
 inline Tuning tuning = {
@@ -47,6 +50,7 @@ inline Tuning tuning = {
   AUTO_CALIBRATE_BEFORE_PLOT, true, FILL_PITCH_MM, true, FILL_EDGE_SPEED_MM_S, FILL_SPEED_MM_S,
   RESONANCE_BAND_LO_MM_S, RESONANCE_BAND_HI_MM_S, JOIN_GAP_MM, SETTLE_MS, SHORT_STROKE_MM, SHORT_STROKE_SPEED_MM_S, SLOW_HUMP,
   WIPE_BEFORE_PLOT, CURVE_ACCEL_MM_S2,
+  STRONG_PULL_X, STRONG_PULL_V, STRONG_PULL_MS,
 };
 
 inline void report() {
@@ -62,6 +66,8 @@ inline void report() {
   Serial.printf("autocal %d  plotsync %d  fillpitch %.2f mm  fillcross %d  filledge %.0f  fillspeed %.0f mm/s  band %.0f-%.0f mm/s  joingap %.2f mm  settle %lu ms  short %.1f mm @ %.0f mm/s  slowhump %d  wipe %d  curveaccel %.0f\n", tuning.autoCal ? 1 : 0,
                 tuning.plotSync ? 1 : 0, tuning.fillPitch, tuning.fillCross ? 1 : 0, tuning.fillEdgeSpeed, tuning.fillSpeed,
                 tuning.bandLo, tuning.bandHi, tuning.joinGap, (unsigned long)tuning.settleMs, tuning.shortLen, tuning.shortSpeed, tuning.slowHump ? 1 : 0, tuning.wipe ? 1 : 0, tuning.curveAccel);
+  Serial.printf("strong pull: x < %.0f mm -> %.1f V %lu ms (strongx / strongv / strongms)\n", tuning.strongX, tuning.strongV,
+                (unsigned long)tuning.strongMs);
 }
 
 // 線を描く速さ: 長さ lengthMm の線が短ければ、短い線の速さにする(SdPlot と試し描きで使う)
@@ -114,6 +120,9 @@ inline bool tuningCommand(const String &command) {
   else if (n == "slowhump") tuning.slowHump = value != 0;
   else if (n == "wipe") tuning.wipe = value != 0;
   else if (n == "curveaccel") tuning.curveAccel = constrain(value, 0.0f, 20000.0f);
+  else if (n == "strongx") tuning.strongX = constrain(value, -999.0f, 999.0f);
+  else if (n == "strongv") tuning.strongV = constrain(value, 0.0f, PEN_MAX_V);
+  else if (n == "strongms") tuning.strongMs = (uint32_t)constrain(value, 0.0f, 500.0f);
   else {
     Serial.printf("unknown: %s\n", name);
     return true;

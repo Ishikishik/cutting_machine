@@ -113,6 +113,17 @@ inline int sdListPlots() {
   return plotFileCount;
 }
 
+// 画面のプレビュー(選ぶ画面の小さな絵)の保存先。1 つの絵につき 1 ファイル(app/Ui.h の renderPreview)
+static const char *PREVIEW_DIR = "/prevcache";
+inline String sdPreviewPath(const String &name) {
+  return String(PREVIEW_DIR) + "/" + name + ".prv";
+}
+inline void sdRemovePreview(const String &name) {
+  Spi2Lock lock;
+  const String p = sdPreviewPath(name);
+  if (SD.exists(p)) SD.remove(p);
+}
+
 // 新しい絵(incoming バイト)を入れる前に、星のない古い絵を消す。
 // 星のない絵が PLOT_KEEP_UNSTARRED 枚未満で、空きが incoming + SD_FREE_MARGIN 以上になるまで → 入れられるなら true
 inline bool sdMakeRoomForPlot(size_t incoming) {
@@ -138,6 +149,7 @@ inline bool sdMakeRoomForPlot(size_t incoming) {
     f = SD.open(String(PLOT_DIR) + "/" + old.file);
     if (f) { size = f.size(); f.close(); }
     if (SD.remove(String(PLOT_DIR) + "/" + old.file)) {
+      sdRemovePreview(old.file);
       freeBytes += size;
       Serial.printf("plots: removed old %s (%s)\n", old.file.c_str(), old.name.c_str());
     }
@@ -150,8 +162,9 @@ inline String sdPlotPath(const String &name) {
   return String(PLOT_DIR) + "/" + name;
 }
 
-// PLOT_DIR の中のファイルを消す → 消せたら true
+// PLOT_DIR の中のファイルを消す(プレビューも) → 消せたら true
 inline bool sdRemovePlot(const String &name) {
   Spi2Lock lock;
+  sdRemovePreview(name);
   return SD.remove(sdPlotPath(name));
 }

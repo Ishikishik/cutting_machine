@@ -15,4 +15,7 @@
 	(lib (name "M154-240240-RGB") (type "KiCad") (uri "/Users/kawashimasatoshishin/cutting_machine/pcb/lib/footprints/M154-240240-RGB.pretty") (options "") (descr ""))
 	(lib (name "SKRHAAE010") (type "KiCad") (uri "/Users/kawashimasatoshishin/cutting_machine/pcb/lib/footprints/SKRHAAE010.pretty") (options "") (descr ""))
 	(lib (name "TCS40DPR") (type "KiCad") (uri "${KIPRJMOD}/../lib/footprints/TCS40DPR.pretty") (options "") (descr ""))
+	(lib (name "LQH5BPB100MT0L") (type "KiCad") (uri "${KIPRJMOD}/../lib/footprints/LQH5BPB100MT0L.pretty") (options "") (descr ""))
+	(lib (name "NJL7302L-F3") (type "KiCad") (uri "${KIPRJMOD}/../lib/footprints/NJL7302L-F3.pretty") (options "") (descr ""))
+	(lib (name "XC8114AA01PR-G") (type "KiCad") (uri "${KIPRJMOD}/../lib/footprints/XC8114AA01PR-G.pretty") (options "") (descr ""))
 )

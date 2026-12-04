@@ -82,9 +82,9 @@ const float MOVE_Y_MAX = PAPER_Y_MAX;
 // コイルは 5Ω(5V 定格、1A)。電流 ≒ 電圧 ÷ 5Ω
 const uint32_t PEN_PWM_HZ    = 25000;      // PWM の周波数 [Hz](耳に聞こえないように 20kHz 以上)
 const float    PEN_SUPPLY_V  = 12.0f;      // ソレノイドの電源電圧 [V]
-const float    PEN_PULL_V    = 5.0f;       // 引き込むときの電圧 [V](定格 5V より少し高く。pp で試せる)
+const float    PEN_PULL_V    = 6.0f;       // 引き込むときの電圧 [V](定格 5V より少し高く。pp で試せる)
 const uint32_t PEN_PULL_MS   = 40;         // 引き込む時間 [ms](30 で 10 回とも上がった。余裕を見て 40。set pull)
-const float    PEN_HOLD_V    = 3.0f;      // 保持の電圧 [V](ph で試せる)。1.5V では速い移動の振動でペンが落ち、2.0V でも長い移動で落ちて線が出た
+const float    PEN_HOLD_V    = 3.6f;      // 保持の電圧 [V](ph で試せる)。1.5V では速い移動の振動でペンが落ち、2.0V でも長い移動で落ちて線が出た
 const float    PEN_COIL_OHM  = 5.0f;       // コイルの抵抗 [Ω](電流の表示に使う)
 const float    PEN_MAX_V     = 7.5f;       // pp / ph で指定できる上限 [V](コイルを焼かないため)
 const uint32_t PEN_UP_SETTLE_MS   = 30;     // ペンを上げたあと、動き終わるまで待つ時間 [ms](60 → 30 にしても、移動中にペンが落ちた線は出なかった。set penup)
@@ -114,6 +114,12 @@ const float WIPE_SPEED_MM_S = 40.0f;
 const float    WIPE_PULL_V  = 7.5f;    // PEN_MAX_V まで
 const uint32_t WIPE_PULL_MS = 200;
 const uint32_t WIPE_LIFT_MS = 1000;   // 300 でも足りなかった。1 回だけの動作なので長めに待ち、待ったあともう一度引き込む
+// 紙の右側(前から見て。機械の x が小さい側)ではペンが上がりにくい(右の 5 列ほどで、字の間もペンが下りたままだった。
+// ぬぐう所も右の外で、同じく上がりにくかった)。ペンが x < STRONG_PULL_X にあるときは、強く長く引き込む
+// (set strongx / strongv / strongms。strongx -999 で切る)
+const float    STRONG_PULL_X  = -30.0f;   // [mm]
+const float    STRONG_PULL_V  = 6.5f;     // [V] PEN_MAX_V まで(7.5 V・120 ms は強すぎたので少し戻した)
+const uint32_t STRONG_PULL_MS = 80;       // [ms]
 
 // ---- 格子のテスト ----
 const float GRID_PITCH_MM = 10.0f;         // 線の間隔

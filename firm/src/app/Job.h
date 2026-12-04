@@ -120,6 +120,32 @@ inline bool jobStartLive() {
   return jobStart(JobKind::Live);
 }
 
+// write を始める(画面のタスク)。"write [h|v] [大きさ mm]" → 動作中なら false
+inline bool liveWriteStart(const String &command) {
+  bool vertical = false;
+  float size = 8.0f;
+  int i = 5;   // "write" のあと
+  while (i < (int)command.length()) {
+    while (i < (int)command.length() && command[i] == ' ') i++;
+    int j = command.indexOf(' ', i);
+    if (j < 0) j = command.length();
+    const String t = command.substring(i, j);
+    if (t == "v" || t == "tate" || t == "vertical") vertical = true;
+    else if (t == "h" || t == "yoko" || t == "horizontal") vertical = false;
+    else if (t.length() && t.toFloat() > 0) size = constrain(t.toFloat(), 2.0f, 40.0f);
+    i = j;
+  }
+  if (jobBusy()) return false;
+  liveQueueInit();
+  liveDrain();   // 前の write の残りを捨てる
+  liveWriteVertical = vertical;
+  liveWriteSize = size;
+  liveWriteMode = true;
+  if (!jobStartLive()) { liveWriteMode = false; return false; }
+  Serial.printf("write: %s, %.1f mm (calibrating...)\n", vertical ? "vertical" : "horizontal", size);
+  return true;
+}
+
 // 線の切れ目で一時停止する(SD の描画)
 inline void jobRequestPause() {
   job.pauseRequested = true;

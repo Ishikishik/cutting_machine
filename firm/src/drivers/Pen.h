@@ -24,6 +24,8 @@ inline uint32_t penMoves = 0;     // ペンを下ろした回数
 inline uint32_t lastPullMs = 0;   // 最後に引き込んだ時刻(保持が長く続くと、振動でペンが落ちていることがある)
 inline float pullVolts = PEN_PULL_V;
 inline float holdVolts = PEN_HOLD_V;
+// ペンが上がりにくい所(紙の右側)にいるか → true なら強く引き込む。位置は motion/Plotter.h が知っているので、main で入れる
+inline bool (*penStrongHere)() = nullptr;
 
 // 平均の電圧を PWM の値にする → ledcWrite に渡す値
 inline uint32_t voltsToValue(float volts) {
@@ -51,12 +53,16 @@ inline void penDown() {
 // ペンを上げて(全開で引き込んでから保持)、動き終わるまで待つ
 inline void penUp() {
   // 「上がっているはず」でも、保持が弱くて落ちていることがあるので、毎回引き込み直す
-  ledcWrite(PIN_PEN, voltsToValue(pullVolts));   // 定格より少し高い電圧で引き込む
-  delay(tuning.penPullMs);
+  // 紙の右側では上がりにくいので、強く長く引き込む(tuning.strongX)
+  const bool strong = penStrongHere && penStrongHere();
+  const float v = strong ? max(pullVolts, tuning.strongV) : pullVolts;
+  const uint32_t ms = strong ? max(tuning.penPullMs, tuning.strongMs) : tuning.penPullMs;
+  ledcWrite(PIN_PEN, voltsToValue(v));   // 定格より少し高い電圧で引き込む
+  delay(ms);
   ledcWrite(PIN_PEN, voltsToValue(holdVolts));     // 電圧を下げて保持する
   isDown = false;
   delay(tuning.penUpMs);
-  penWaitMs += tuning.penPullMs + tuning.penUpMs;
+  penWaitMs += ms + tuning.penUpMs;
   lastPullMs = millis();
 }
 

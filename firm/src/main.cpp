@@ -15,7 +15,14 @@
 
 // シリアルで受けた 1 行を処理する
 void handleSerialLine(const String &command) {
-  if (command == "x") jobRequestStop();                      // 動作を止める
+  // write の最中は、打った行を文として書く(jobs/LivePlot.h)。endwrite でやめる、x ですぐ止める
+  if (liveWriteMode && command != "x") {
+    if (command == "endwrite") { liveWriteMode = false; liveEndRequested = true; }
+    else liveWriteReceive(command);
+    return;
+  }
+  if (command == "x") { liveWriteMode = false; jobRequestStop(); }   // 動作を止める
+  else if (command == "write" || command.startsWith("write ")) { if (!liveWriteStart(command)) sendText("busy (send x to stop)"); }
   else if (command.startsWith("L ")) liveReceive(command);    // ライブ描画の項目(jobs/LivePlot.h)
   else if (command == "lend") liveEndRequested = true;        // ライブ描画を終える
   else if (command == "live") { if (!jobStartLive()) sendText("busy (send x to stop)"); }
@@ -44,11 +51,29 @@ void uiTaskMain(void *) {
   }
 }
 
+// 前に止まった理由(電源が落ちたように見えたとき、電圧の低下かファームの異常かを見分ける)
+const char *resetReasonName(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software restart";
+    case ESP_RST_PANIC: return "PANIC (firmware crash)";
+    case ESP_RST_INT_WDT: return "INT WDT (firmware hang)";
+    case ESP_RST_TASK_WDT: return "TASK WDT (firmware hang)";
+    case ESP_RST_WDT: return "WDT (firmware hang)";
+    case ESP_RST_BROWNOUT: return "BROWNOUT (supply voltage dropped)";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_EXT: return "reset pin";
+    default: return "unknown";
+  }
+}
+
 void setup() {
   Serial.setRxBufferSize(4096);   // ライブ描画の項目(1 行 1 KB ほど)を取りこぼさないように(jobs/LivePlot.h)
   Serial.begin(115200);
   delay(1500);
   sendText("firm start");
+  const esp_reset_reason_t why = esp_reset_reason();
+  Serial.printf("reset reason: %s\n", resetReasonName(why));
 
   // 大きな作業用の配列は PSRAM に置く(内部 RAM は Wi-Fi と HTTPS に残す)
   path = psramAlloc<PathPoint>(MAX_PATH_POINTS, "path");
@@ -59,8 +84,13 @@ void setup() {
   correctionBegin();   // 前に受け取った補正データ(なければファームの表)
   buttonsBegin();
   penBegin();
+  penStrongHere = plotterPenStrongHere;   // 紙の右側では、ペンを強く引き込む
   displayBegin();
   displayMessage("starting...");
+  if (why != ESP_RST_POWERON && why != ESP_RST_SW) {   // 思わぬ再起動は、画面にも理由を 3 秒出す
+    displayMessage((String("reset: ") + resetReasonName(why)).c_str());
+    delay(3000);
+  }
   sdBegin();          // LCD と SPI2 を共用するので、displayBegin のあと
   correctionLoadSd(); // SD のバックアップの方が新しければ使う(フラッシュを消したとき用)
   motorsBegin();
